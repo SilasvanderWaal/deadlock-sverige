@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% from "_macros.html" import rank, rate, winbar with context %}
+{% block content %}
+<section class="intro">
+  <p class="eyebrow">Protokoll · {{ periods[period] }}</p>
+  <h1>Förbundets register</h1>
+  <p class="lede">Sammanställning över medlemmarnas insatser på slagfältet. Vinster arkiveras som avvikelser,
+    förluster utreds i särskild ordning.</p>
+</section>
+
+<nav class="tabs" aria-label="Period">
+  {% for key, label in periods.items() %}
+    <a href="{{ url_for('index', period=key) }}" {% if key == period %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+
+{% if not members %}
+  <section class="panel empty">
+    <h2>Registret är tomt</h2>
+    <p>Samtliga medlemmar har begärt sekretess, eller så har ingen länkat sitt konto än. Styrelsen respekterar
+      sekretessen, om än med viss saknad.</p>
+    <p>Konton länkas med <code>/länka</code> i förbundets Discord.</p>
+  </section>
+{% else %}
+  <section class="tally" aria-label="Förbundets summa">
+    <div class="tally__item"><span class="tally__value">{{ members|length }}</span><span class="tally__label">offentliga akter</span></div>
+    <div class="tally__item"><span class="tally__value">{{ totals.games }}</span><span class="tally__label">matcher</span></div>
+    <div class="tally__item"><span class="tally__value">{{ totals.wins }}</span><span class="tally__label">vinster</span></div>
+    <div class="tally__item"><span class="tally__value">{{ totals.deaths }}</span><span class="tally__label">dödsfall</span></div>
+  </section>
+
+  <section class="toplists">
+    {% for t in toplists %}
+      <article class="panel toplist">
+        <header>
+          <h2>{{ t.title }}</h2>
+          <p class="muted">{{ t.subtitle }}</p>
+        </header>
+        {% if t.rows %}
+          <ol>
+            {% for m, value in t.rows %}
+              <li>
+                <a href="{{ url_for('member', account_id=m.account_id) }}">{{ member_name(m) }}</a>
+                <span class="toplist__value">{{ value }}</span>
+              </li>
+            {% endfor %}
+          </ol>
+        {% else %}
+          <p class="muted">Ingen uppfyller kraven ({{ min_games }} matcher) för perioden.</p>
+        {% endif %}
+      </article>
+    {% endfor %}
+  </section>
+
+  <section class="panel">
+    <header class="panel__head">
+      <h2>Medlemsförteckning</h2>
+      <p class="muted">Kvoter redovisas från {{ min_games }} matcher. Färre än så står inom parentes.</p>
+    </header>
+    <div class="table-scroll">
+      <table class="table">
+        <thead>
+          <tr>
+            <th scope="col">Medlem</th>
+            <th scope="col">Rank</th>
+            <th scope="col" class="num">Matcher</th>
+            <th scope="col" class="num">V–F</th>
+            <th scope="col">Vinst</th>
+            <th scope="col" class="num">K/D</th>
+            <th scope="col" class="num">KDA</th>
+            <th scope="col">Senast spelat</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in members %}
+            <tr>
+              <th scope="row"><a href="{{ url_for('member', account_id=m.account_id) }}">{{ member_name(m) }}</a></th>
+              <td>{{ rank(m.badge, 24) }}</td>
+              <td class="num">{{ m.games }}</td>
+              <td class="num">{{ m.wins }}–{{ m.losses }}</td>
+              <td class="cell-win"><span class="cell-win__inner">{{ rate(m.winrate, m.rated, " %") }} {% if m.rated %}{{ winbar(m.winrate) }}{% endif %}</span></td>
+              <td class="num">{{ rate("%.2f"|format(m.kd) if m.kd is not none else none, m.rated) }}</td>
+              <td class="num">{{ rate("%.2f"|format(m.kda) if m.kda is not none else none, m.rated) }}</td>
+              <td class="muted">{{ m.last_played|rel_time }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endif %}
+{% endblock %}

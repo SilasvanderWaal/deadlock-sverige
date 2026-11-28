@@ -1,0 +1,345 @@
+{% extends "base.html" %}
+{% from "_macros.html" import rank with context %}
+{% block title %}Match {{ v.match_id }}{% endblock %}
+
+{% macro player_cell(p) -%}
+  <span class="hero"{% if p.hero.color %} style="--hero: {{ p.hero.color }}"{% endif %}>
+    {%- if p.hero.image %}<img class="hero__img" src="{{ p.hero.image }}" alt="" width="32" height="32">{% else %}<span class="hero__img hero__img--none" aria-hidden="true"></span>{% endif -%}
+    <span class="who">
+      <span class="hero__name">{{ p.hero.name }}</span>
+      {%- if p.member %}<a class="who__name" href="{{ url_for('member', account_id=p.account_id) }}">{{ p.name }}</a>{% endif -%}
+    </span>
+  </span>
+{%- endmacro %}
+
+{% macro pct(value) -%}{% if value is none %}<span class="muted">–</span>{% else %}{{ value }} %{% endif %}{%- endmacro %}
+
+{% block content %}
+<section class="intro intro--match">
+  <div>
+    <h1>Match {{ v.match_id }}</h1>
+    {% if v.verdict %}<p class="lede">{{ v.verdict }}</p>{% endif %}
+  </div>
+  <dl class="facts">
+    <div><dt>Vinnare</dt><dd class="{{ 'team-a' if v.winner == 'Lag 1' else 'team-b' }}">{{ v.winner or "Oavgjort" }}</dd></div>
+    <div><dt>Längd</dt><dd>{{ v.duration }}</dd></div>
+    <div><dt>Läge</dt><dd>{{ v.match_mode }}</dd></div>
+    <div><dt>Spelad</dt><dd>{{ (info.start_time + info.duration_s)|rel_time }}</dd></div>
+    {% if v.banned %}
+      <div><dt>Bannade</dt><dd class="banned">{% for h in v.banned %}{% if h.image %}<img src="{{ h.image }}" alt="{{ h.name }}" title="{{ h.name }}" width="24" height="24">{% else %}{{ h.name }}{% if not loop.last %}, {% endif %}{% endif %}{% endfor %}</dd></div>
+    {% endif %}
+  </dl>
+</section>
+
+{# --- dragkampen: souls-skillnad över tid -------------------------------- #}
+{% set c = v.chart %}
+<section class="tug" aria-labelledby="tug-title">
+  <header class="tug__head">
+    <h2 id="tug-title">Souls-skillnad</h2>
+    <p class="muted">
+      Störst ledning: <span class="team-a">{{ v.teams[0].name }} +{{ c.peak[0]|short }}</span>,
+      <span class="team-b">{{ v.teams[1].name }} +{{ c.peak[1]|short }}</span>.
+      Rutorna markerar fällda mål. Håll muspekaren över kurvan för detaljer.
+    </p>
+  </header>
+  <div class="tug__frame">
+    <span class="tug__side tug__side--a">{{ v.teams[0].name }} leder</span>
+    <span class="tug__side tug__side--b">{{ v.teams[1].name }} leder</span>
+    <svg class="tug__chart" viewBox="0 0 {{ c.w }} {{ c.h + 34 }}" preserveAspectRatio="none" role="img"
+         aria-label="Souls-skillnad över tid. Slutläge: {{ c.final.label if c.final else 'okänt' }}">
+      <defs>
+        <clipPath id="above"><rect x="0" y="0" width="{{ c.w }}" height="{{ c.mid }}"/></clipPath>
+        <clipPath id="below"><rect x="0" y="{{ c.mid }}" width="{{ c.w }}" height="{{ c.mid }}"/></clipPath>
+        <linearGradient id="fill-a" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" class="stop-a" stop-opacity="0.55"/><stop offset="1" class="stop-a" stop-opacity="0.08"/>
+        </linearGradient>
+        <linearGradient id="fill-b" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" class="stop-b" stop-opacity="0.08"/><stop offset="1" class="stop-b" stop-opacity="0.55"/>
+        </linearGradient>
+      </defs>
+      {% for t in c.ticks %}<line class="tug__grid" x1="{{ t.x }}" x2="{{ t.x }}" y1="0" y2="{{ c.h }}"/>{% endfor %}
+      <path d="{{ c.area }}" fill="url(#fill-a)" clip-path="url(#above)"/>
+      <path d="{{ c.area }}" fill="url(#fill-b)" clip-path="url(#below)"/>
+      <line class="tug__mid" x1="0" x2="{{ c.w }}" y1="{{ c.mid }}" y2="{{ c.mid }}"/>
+      <polyline class="tug__line" points="{{ c.line }}" vector-effect="non-scaling-stroke"/>
+      {% for p in c.points %}
+        <g class="tug__point"><title>{{ p.label }}. Kills {{ p.kills[0] }}–{{ p.kills[1] }}.</title>
+          <rect x="{{ p.x - 14 }}" y="0" width="28" height="{{ c.h }}" fill="transparent"/>
+          <circle cx="{{ p.x }}" cy="{{ p.y }}" r="4" vector-effect="non-scaling-stroke"/>
+        </g>
+      {% endfor %}
+      <line class="tug__rail" x1="0" x2="{{ c.w }}" y1="{{ c.h + 12 }}" y2="{{ c.h + 12 }}"/>
+      {% for m in c.markers %}
+        <g class="tug__marker {{ 'team-a' if m.team == 0 else 'team-b' }}{{ ' tug__marker--boss' if m.boss }}"><title>{{ m.label }}</title>
+          <rect x="{{ m.x - 5 }}" y="{{ c.h + 7 }}" width="10" height="10" transform="rotate(45 {{ m.x }} {{ c.h + 12 }})"/>
+        </g>
+      {% endfor %}
+      {% for t in c.ticks %}<text class="tug__tick" x="{{ t.x }}" y="{{ c.h + 32 }}" text-anchor="{{ 'start' if loop.first else 'middle' }}">{{ t.label }}</text>{% endfor %}
+    </svg>
+  </div>
+</section>
+
+{# --- lagjämförelse ------------------------------------------------------ #}
+<section class="panel">
+  <header class="panel__head">
+    <h2>Lagen</h2>
+    <p class="muted"><span class="team-a">{{ v.teams[0].name }}{% if v.teams[0].won %} (vinnare){% endif %}</span> mot
+      <span class="team-b">{{ v.teams[1].name }}{% if v.teams[1].won %} (vinnare){% endif %}</span></p>
+  </header>
+  <div class="versus">
+    {% for row in v.comparisons %}
+      <div class="versus__row">
+        <span class="versus__value team-a">{{ row.a_text }}</span>
+        <span class="versus__label">{{ row.label }}</span>
+        <span class="versus__value team-b">{{ row.b_text }}</span>
+        <span class="versus__bar" role="img" aria-label="{{ row.label }}: {{ row.a_text }} mot {{ row.b_text }}"><span style="width: {{ row.share }}%"></span></span>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+
+{# --- protokollet: scoreboard med vyer ---------------------------------- #}
+<section class="panel" id="protokoll">
+  <header class="panel__head">
+    <h2>Protokoll</h2>
+    <div class="views" role="tablist" aria-label="Visa">
+      {% for key, label in (("oversikt", "Overview"), ("strid", "Combat"), ("precision", "Accuracy"), ("ekonomi", "Economy"), ("bygge", "Build")) %}
+        <button type="button" role="tab" data-view="{{ key }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>
+      {% endfor %}
+    </div>
+  </header>
+  <div class="table-scroll">
+    <table class="table board" data-view="oversikt">
+      <thead>
+        <tr>
+          <th scope="col">Player</th>
+          <th scope="col" class="num v-oversikt">Level</th>
+          <th scope="col" class="num v-oversikt">K/D/A</th>
+          <th scope="col" class="num v-oversikt">KDA</th>
+          <th scope="col" class="num v-oversikt">Souls</th>
+          <th scope="col" class="num v-oversikt">Souls/min</th>
+          <th scope="col" class="num v-oversikt">LH/D</th>
+          <th scope="col" class="num v-oversikt" title="Andel av lagets kills där spelaren dödade eller assisterade">Kill participation</th>
+          <th scope="col" class="num v-oversikt">Time dead</th>
+
+          <th scope="col" class="num v-strid">Hero damage</th>
+          <th scope="col" class="num v-strid" title="Skada på hjältar per minut">DPM</th>
+          <th scope="col" class="num v-strid" title="Andel av lagets skada på hjältar">Damage share</th>
+          <th scope="col" class="num v-strid">Damage taken</th>
+          <th scope="col" class="num v-strid">Damage mitigated</th>
+          <th scope="col" class="num v-strid" title="Healing och barriär på lagkamrater">Team healing</th>
+          <th scope="col" class="num v-strid">Self healing</th>
+          <th scope="col" class="num v-strid" title="Skada på guardians, walkers, shrines och patron">Objective damage</th>
+          <th scope="col" class="num v-strid">Kills: gun / ability / melee</th>
+
+          <th scope="col" class="num v-precision" title="Alla skott, även mot creeps och mål">Accuracy</th>
+          <th scope="col" class="num v-precision">Hero accuracy</th>
+          <th scope="col" class="num v-precision" title="Andel av träffarna på hjältar som var huvudskott">Headshot %</th>
+          <th scope="col" class="num v-precision">Headshot kills</th>
+          <th scope="col" class="num v-precision" title="Hur stor andel av fiendernas skott som träffade spelaren">Incoming accuracy</th>
+          <th scope="col" class="num v-precision">Missed parries</th>
+
+          <th scope="col" class="num v-ekonomi">Souls</th>
+          <th scope="col" class="num v-ekonomi">Players</th>
+          <th scope="col" class="num v-ekonomi">Lane creeps</th>
+          <th scope="col" class="num v-ekonomi">Neutrals</th>
+          <th scope="col" class="num v-ekonomi">Bosses</th>
+          <th scope="col" class="num v-ekonomi">Treasure</th>
+          <th scope="col" class="num v-ekonomi">Lost on death</th>
+          <th scope="col" class="num v-ekonomi" title="Souls som spelaren i genomsnitt bar på utan att spendera">Avg. unspent souls</th>
+          <th scope="col" class="num v-ekonomi" title="Dödade lane creeps av möjliga">Creeps</th>
+
+          <th scope="col" class="v-bygge">Final build</th>
+        </tr>
+      </thead>
+      {% for team in v.teams %}
+        <tbody class="board__team {{ 'team-a' if team.team == 0 else 'team-b' }}">
+          <tr class="board__head">
+            <th scope="rowgroup" colspan="35">
+              {{ team.name }}{% if team.won %} <span class="board__win">vinnare</span>{% endif %}
+              <span class="muted">· {{ team.total.kills }}/{{ team.total.deaths }}/{{ team.total.assists }} · {{ team.total.net_worth|short }} souls{% if team.badge %} · snitt {{ rank_label(team.badge) }}{% endif %}</span>
+            </th>
+          </tr>
+          {% for p in team.players %}
+            {% set f = p.final %}
+            <tr class="{{ 'board__member' if p.member }}">
+              <th scope="row">{{ player_cell(p) }}{% if p.abandon_s %} <span class="tag" title="Lämnade matchen {{ p.abandon_s|clock }}">lämnade</span>{% endif %}</th>
+              <td class="num v-oversikt">{{ p.level }}</td>
+              <td class="num v-oversikt"><strong>{{ p.kills }}/{{ p.deaths }}/{{ p.assists }}</strong></td>
+              <td class="num v-oversikt">{{ "%.1f"|format(p.kda) }}</td>
+              <td class="num v-oversikt">{{ p.net_worth|short }}</td>
+              <td class="num v-oversikt">{{ "%.0f"|format(p.souls_min) }}</td>
+              <td class="num v-oversikt">{{ p.last_hits }}/{{ p.denies }}</td>
+              <td class="num v-oversikt">{{ pct(p.participation) }}</td>
+              <td class="num v-oversikt">{{ p.time_dead|clock }}</td>
+
+              <td class="num v-strid">{{ f.player_damage|short }}</td>
+              <td class="num v-strid">{{ "%.0f"|format(p.damage_min) }}</td>
+              <td class="num v-strid">{{ pct(p.damage_share) }}</td>
+              <td class="num v-strid">{{ f.player_damage_taken|short }}</td>
+              <td class="num v-strid">{{ f.damage_mitigated|short }}</td>
+              <td class="num v-strid">{{ p.healing_given|short }}</td>
+              <td class="num v-strid">{{ f.self_healing|short }}</td>
+              <td class="num v-strid">{{ f.boss_damage|short }}</td>
+              <td class="num v-strid">{{ f.bullet_kills }} / {{ f.ability_kills }} / {{ f.melee_kills }}</td>
+
+              <td class="num v-precision">{{ pct(p.accuracy) }}</td>
+              <td class="num v-precision">{{ pct(p.hero_hit) }}</td>
+              <td class="num v-precision">{{ pct(p.headshot) }}</td>
+              <td class="num v-precision">{{ f.headshot_kills }}</td>
+              <td class="num v-precision">{{ pct(p.incoming_hit) }}</td>
+              <td class="num v-precision">{{ p.parry_miss if p.parry_miss is not none else "–" }}</td>
+
+              <td class="num v-ekonomi">{{ p.net_worth|short }}</td>
+              <td class="num v-ekonomi">{{ f.gold_player|short }}</td>
+              <td class="num v-ekonomi">{{ f.gold_lane_creep|short }}</td>
+              <td class="num v-ekonomi">{{ f.gold_neutral_creep|short }}</td>
+              <td class="num v-ekonomi">{{ f.gold_boss|short }}</td>
+              <td class="num v-ekonomi">{{ f.gold_treasure|short }}</td>
+              <td class="num v-ekonomi">{{ f.gold_death_loss|short }}</td>
+              <td class="num v-ekonomi">{{ p.unspent|short if p.unspent is not none else "–" }}</td>
+              <td class="num v-ekonomi">{{ f.creep_kills }}/{{ f.possible_creeps }}</td>
+
+              <td class="v-bygge">
+                <span class="build">
+                  {% for it in p.build %}
+                    {% if it.image %}<img class="build__item build__item--{{ it.slot }}" src="{{ it.image }}" alt="{{ it.name }}" title="{{ it.name }}, köpt {{ it.t|clock }}" width="30" height="30" loading="lazy">{% else %}<span class="build__item build__item--{{ it.slot }}" title="{{ it.name }}">{{ it.name[:2] }}</span>{% endif %}
+                  {% else %}<span class="muted">Inga uppgifter</span>{% endfor %}
+                </span>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      {% endfor %}
+    </table>
+  </div>
+  <p class="board__note muted">
+    Kill participation är andelen av lagets kills där spelaren dödade eller assisterade. Avg. unspent souls är hur
+    många souls spelaren i genomsnitt bar på utan att spendera. Håll muspekaren över en rubrik för förklaring.
+    Spelare utan offentlig akt visas bara med hjälte.
+  </p>
+</section>
+
+<div class="columns columns--even">
+  {# --- dödsmatris ---------------------------------------------------------- #}
+  <section class="panel">
+    <header class="panel__head">
+      <h2>Dödsregister</h2>
+      <p class="muted">Rader dödade, kolumner dog.</p>
+    </header>
+    {% for mx in v.matrices %}
+      <div class="table-scroll">
+        <table class="matrix {{ 'team-a' if mx.team.team == 0 else 'team-b' }}">
+          <caption>{{ mx.team.name }} dödade</caption>
+          <thead>
+            <tr>
+              <td></td>
+              {% for victim in mx.victims %}
+                <th scope="col">{% if victim.hero.image %}<img src="{{ victim.hero.image }}" alt="{{ victim.hero.name }}" title="{{ victim.hero.name }}" width="26" height="26">{% else %}{{ victim.hero.name[:3] }}{% endif %}</th>
+              {% endfor %}
+              <th scope="col" class="matrix__sum">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in mx.rows %}
+              <tr>
+                <th scope="row">{% if row.killer.hero.image %}<img src="{{ row.killer.hero.image }}" alt="" width="26" height="26">{% endif %}<span class="sr-only">{{ row.killer.hero.name }}</span></th>
+                {% for n in row.cells %}
+                  <td style="--v: {{ (n / mx.max)|round(2) }}" title="{{ row.killer.hero.name }} dödade {{ mx.victims[loop.index0].hero.name }} {{ n }} gånger">{{ n or "" }}</td>
+                {% endfor %}
+                <td class="matrix__sum">{{ row.cells|sum }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endfor %}
+    <p class="muted board__note">Dödsfall utan mördare i laget (torn, neutrala, självmord) räknas inte här.</p>
+  </section>
+
+  {# --- mål ------------------------------------------------------------------ #}
+  <section class="panel">
+    <header class="panel__head">
+      <h2>Fällda mål</h2>
+      <p class="muted">I tidsordning.</p>
+    </header>
+    {% if v.objectives %}
+      <ol class="timeline">
+        {% for o in v.objectives %}
+          <li class="{{ 'team-a' if o.team == 1 else 'team-b' }}">
+            <span class="timeline__time">{{ o.clock }}</span>
+            <span><strong>{{ 'Lag 1' if o.team == 1 else 'Lag 2' }}</strong> fällde {{ 'Lag 2' if o.team == 1 else 'Lag 1' }}s {{ o.label }}</span>
+          </li>
+        {% endfor %}
+      </ol>
+    {% else %}
+      <p class="muted">Inga mål registrerades.</p>
+    {% endif %}
+  </section>
+</div>
+
+{# --- soulskällor ------------------------------------------------------------ #}
+<section class="panel">
+  <header class="panel__head">
+    <h2>Var soulsen kom ifrån</h2>
+    <ul class="legend">
+      {% for name in v.source_names %}<li><span class="swatch swatch--{{ loop.index }}"></span>{{ name }}</li>{% endfor %}
+    </ul>
+  </header>
+  <ul class="sources">
+    {% for p in v.players %}
+      <li class="{{ 'team-a' if p.team == 0 else 'team-b' }}">
+        <span class="sources__who">{{ player_cell(p) }}</span>
+        <span class="sources__bar" style="width: {{ (100 * p.net_worth / v.max_worth)|round(1) }}%"
+              role="img" aria-label="{% for name, value in p.sources %}{{ name }} {{ value|short }}{% if not loop.last %}, {% endif %}{% endfor %}">
+          {% for name, value in p.sources %}
+            {% if value %}<span class="swatch--{{ loop.index }}" style="flex-grow: {{ value }}" title="{{ name }}: {{ value|short }}"></span>{% endif %}
+          {% endfor %}
+        </span>
+        <span class="sources__total">{{ p.net_worth|short }}</span>
+      </li>
+    {% endfor %}
+  </ul>
+  <p class="muted board__note">Other är passiv inkomst och annat som API:et inte delar upp.</p>
+</section>
+
+{# --- köphistorik -------------------------------------------------------------- #}
+<section class="panel">
+  <header class="panel__head">
+    <h2>Köphistorik</h2>
+    <p class="muted">Varje köp i ordning. Överstrukna såldes senare.</p>
+  </header>
+  <div class="purchases">
+    {% for p in v.players %}
+      <details class="{{ 'team-a' if p.team == 0 else 'team-b' }}">
+        <summary>{{ player_cell(p) }} <span class="muted">{{ p.purchases|length }} köp</span></summary>
+        <ol>
+          {% for it in p.purchases %}
+            <li class="{{ 'sold' if it.sold }}">
+              <span class="timeline__time">{{ it.clock }}</span>
+              {% if it.info.image %}<img src="{{ it.info.image }}" alt="" width="22" height="22" loading="lazy">{% endif %}
+              <span>{{ it.info.name }}</span>
+              {% if it.sold %}<span class="muted">såld {{ it.sold_clock }}</span>{% endif %}
+            </li>
+          {% else %}
+            <li class="muted">Inga köp registrerade.</li>
+          {% endfor %}
+        </ol>
+      </details>
+    {% endfor %}
+  </div>
+</section>
+
+<script>
+  // Protokollets vyer. Utan JavaScript syns alla kolumner (tabellen går att skrolla).
+  (() => {
+    const table = document.querySelector(".board");
+    const tabs = document.querySelectorAll(".views [data-view]");
+    table.classList.add("board--views");
+    tabs.forEach((tab) => tab.addEventListener("click", () => {
+      table.dataset.view = tab.dataset.view;
+      tabs.forEach((t) => t.setAttribute("aria-selected", t === tab ? "true" : "false"));
+    }));
+  })();
+</script>
+{% endblock %}

@@ -1,0 +1,24 @@
+services:
+  bot:
+    build: .
+    container_name: deadlock-sverige-bot
+    env_file: .env
+    environment:
+      DB_PATH: /app/data/forbund.db
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+
+  web:
+    build: .
+    container_name: deadlock-sverige-web
+    # Ingen env_file: hemsidan behöver varken Discord-token eller API-nyckel, bara databasen.
+    environment:
+      DB_PATH: /app/data/forbund.db
+    command: ["gunicorn", "-b", "0.0.0.0:8000", "-w", "2", "--access-logfile", "-", "web.app:app"]
+    volumes:
+      - ./data:/app/data
+    # Bara åtkomlig från värddatorn. Ändra till "8000:8000" eller lägg en omvänd proxy framför för att publicera.
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped

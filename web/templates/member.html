@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% from "_macros.html" import rank, hero_chip, rate, winbar with context %}
+{% block title %}Akt: {{ member_name(m) }}{% endblock %}
+{% block content %}
+{% set t = m.total %}
+<section class="intro intro--member">
+  <div>
+    <p class="eyebrow">Akt nr {{ m.account_id }} · inskriven {{ m.linked_at|rel_time }}</p>
+    <h1>{{ member_name(m) }}</h1>
+    <p class="lede">{{ rank(m.badge, 36) }}</p>
+  </div>
+  <a class="back" href="{{ url_for('index') }}">Till registret</a>
+</section>
+
+{% if not t.games %}
+  <section class="panel empty">
+    <h2>Inga matcher i arkivet</h2>
+    <p>Antingen ett rent samvete eller ett privat konto. Styrelsen drar inga slutsatser, offentligt.</p>
+  </section>
+{% else %}
+  {% set s = m.streaks %}
+  <section class="tiles" aria-label="Sammanfattning">
+    <div class="tile"><span class="tile__label">Matcher</span><span class="tile__value">{{ t.games }}</span><span class="tile__note">{{ t.wins }} V · {{ t.losses }} F</span></div>
+    <div class="tile"><span class="tile__label">Vinstprocent</span><span class="tile__value">{{ rate(t.winrate, t.rated, " %") }}</span>{{ winbar(t.winrate) }}</div>
+    <div class="tile"><span class="tile__label">K/D</span><span class="tile__value">{{ "%.2f"|format(t.kd) }}</span><span class="tile__note">{{ t.kills }}/{{ t.deaths }}/{{ t.assists }}</span></div>
+    <div class="tile"><span class="tile__label">Senaste veckan</span><span class="tile__value">{{ m.week.games }}</span><span class="tile__note">{% if m.week.games %}{{ m.week.wins }} V · {{ m.week.losses }} F{% else %}inga matcher{% endif %}</span></div>
+    <div class="tile {% if s.current >= 2 %}tile--good{% elif s.current <= -2 %}tile--bad{% endif %}">
+      <span class="tile__label">Current streak</span>
+      <span class="tile__value">{% if s.current > 0 %}{{ s.current }} V{% elif s.current < 0 %}{{ -s.current }} F{% else %}–{% endif %}</span>
+      <span class="tile__note">Längst: {{ s.longest_win }} V · {{ s.longest_loss }} F</span>
+    </div>
+  </section>
+
+  <div class="columns">
+    <section class="panel">
+      <header class="panel__head">
+        <h2>Hjältar</h2>
+        <p class="muted">Ur förbundets eget arkiv.</p>
+      </header>
+      <div class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Hjälte</th>
+              <th scope="col" class="num">Matcher</th>
+              <th scope="col">Vinst</th>
+              <th scope="col" class="num">K/D</th>
+              <th scope="col">Senast</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for h in m.heroes[:10] %}
+              <tr>
+                <th scope="row">{{ hero_chip(h.hero_id) }}</th>
+                <td class="num">{{ h.games }}</td>
+                <td class="cell-win"><span class="cell-win__inner">{{ rate(h.winrate, h.rated, " %") }} {% if h.rated %}{{ winbar(h.winrate) }}{% endif %}</span></td>
+                <td class="num">{{ rate("%.2f"|format(h.kd), h.rated) }}</td>
+                <td class="muted">{{ h.last_played|rel_time }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+          {% if m.heroes|length > 10 %}
+          <tbody class="more" id="fler-hjaltar" hidden>
+            {% for h in m.heroes[10:] %}
+              <tr>
+                <th scope="row">{{ hero_chip(h.hero_id) }}</th>
+                <td class="num">{{ h.games }}</td>
+                <td class="cell-win"><span class="cell-win__inner">{{ rate(h.winrate, h.rated, " %") }} {% if h.rated %}{{ winbar(h.winrate) }}{% endif %}</span></td>
+                <td class="num">{{ rate("%.2f"|format(h.kd), h.rated) }}</td>
+                <td class="muted">{{ h.last_played|rel_time }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+          {% endif %}
+        </table>
+      </div>
+      {% if m.heroes|length > 10 %}
+        <button class="more-toggle" type="button" aria-controls="fler-hjaltar" aria-expanded="false"
+                data-closed="Visa alla {{ m.heroes|length }} hjältar" data-open="Visa de tio mest spelade">Visa alla {{ m.heroes|length }} hjältar</button>
+        <script>
+          document.querySelector(".more-toggle").addEventListener("click", (e) => {
+            const b = e.currentTarget, rows = document.getElementById(b.getAttribute("aria-controls"));
+            const open = rows.hidden; rows.hidden = !open;
+            b.setAttribute("aria-expanded", open); b.textContent = open ? b.dataset.open : b.dataset.closed;
+          });
+        </script>
+      {% endif %}
+    </section>
+
+    <section class="panel">
+      <header class="panel__head">
+        <h2>Senaste matcher</h2>
+        <p class="muted">De 20 senast arkiverade. Välj en match för hela protokollet.</p>
+      </header>
+      <ol class="matches">
+        {% for g in m.recent %}
+          <li class="match {{ 'match--win' if g.won else 'match--loss' }}">
+            <a class="match__link" href="{{ url_for('match', match_id=g.match_id) }}"><span class="sr-only">Öppna match {{ g.match_id }}</span></a>
+            <span class="match__result"><span aria-hidden="true">{{ 'V' if g.won else 'F' }}</span><span class="sr-only">{{ 'Vinst' if g.won else 'Förlust' }}</span></span>
+            {{ hero_chip(g.hero_id) }}
+            <span class="match__kda">{{ g.kills }}/{{ g.deaths }}/{{ g.assists }}</span>
+            <span class="match__meta muted">{{ mode_name(g.match_mode) }} · {{ g.duration_s|clock }} · {{ (g.start_time + g.duration_s)|rel_time }}</span>
+          </li>
+        {% endfor %}
+      </ol>
+    </section>
+  </div>
+
+  {% if m.partners %}
+    <section class="panel">
+      <header class="panel__head">
+        <h2>Stackar med förbundet</h2>
+        <p class="muted">Matcher i samma lag som andra medlemmar med offentlig akt.</p>
+      </header>
+      <ul class="partners">
+        {% for p in m.partners %}
+          <li>
+            <a href="{{ url_for('member', account_id=p.account_id) }}">{{ member_name(p) }}</a>
+            <span class="muted">{{ p.games }} matcher · {{ p.wins }} V</span>
+            {{ rate(p.winrate, p.rated, " %") }}
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+{% endif %}
+{% endblock %}

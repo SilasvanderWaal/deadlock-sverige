@@ -1,0 +1,158 @@
+"""Förbundets hemsida: medlemsstatistik. Offentligt som standard, utom för den som valt privat via /synlighet.
+
+Läser databasen genom `stats.site_*`, som filtrerar på members.public_stats i SQL (offentligt som standard). Enda API-anropet: matchsidan hämtar en
+match första gången någon öppnar den (och item-katalogen om boten inte hunnit hämta den), sedan cachas den. Använd aldrig `stats.all_members()`
+eller rankningarna för boten här: de tar inte hänsyn till den som valt privat.
+
+Utveckling: flask --app web.app run --debug   (från projektroten)
+Drift:      gunicorn -b 0.0.0.0:8000 web.app:app   (se docker-compose.yml)
+"""
+import asyncio
+import logging
+import sys
+import time
+from pathlib import Path
+
+from flask import Flask, abort, render_template, request
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import db  # noqa: E402
+import stats  # noqa: E402
+from deadlock_api import MATCH_MODE_NAMES, DeadlockAPI, rank_image_url  # noqa: E402
+from web import match_view  # noqa: E402
+
+log = logging.getLogger(__name__)
+
+PERIODS = {"vecka": "Senaste veckan", "månad": "Senaste 30 dagarna", "totalt": "Hela arkivet"}
+DEFAULT_PERIOD = "månad"
+
+
+def rel_time(ts: int | None, now: int | None = None) -> str:
+    """Unix-tid till "för 3 timmar sedan"."""
+    if not ts:
+        return "aldrig"
+    delta = max((now or int(time.time())) - int(ts), 0)
+    for size, one, many in ((86400 * 365, "år", "år"), (86400 * 30, "månad", "månader"), (86400 * 7, "vecka", "veckor"),
+                            (86400, "dag", "dagar"), (3600, "timme", "timmar"), (60, "minut", "minuter")):
+        if delta >= size:
+            n = delta // size
+            return f"för {n} {one if n == 1 else many} sedan"
+    return "nyss"
+
+
+def rates(row: dict) -> dict:
+    """Lägger till vinstprocent, K/D och KDA. Kvoter visas bara från MIN_GAMES_RATE matcher, som i boten."""
+    games = row["games"]
+    enough = games >= stats.MIN_GAMES_RATE
+    return {
+        **row,
+        "losses": games - row["wins"],
+        "winrate": round(100 * row["wins"] / games) if games else None,
+        "kd": row["kills"] / max(row["deaths"], 1) if games else None,
+        "kda": (row["kills"] + row["assists"]) / max(row["deaths"], 1) if games else None,
+        "rated": enough,
+    }
+
+
+def toplists(members: list[dict]) -> list[dict]:
+    rated = [m for m in members if m["rated"]]
+    played = [m for m in members if m["games"]]
+    lists = [
+        ("Högst vinstprocent", "Förbundets mest framgångsrika", sorted(rated, key=lambda m: (-m["winrate"], -m["games"])),
+         lambda m: f"{m['winrate']} %"),
+        ("Bäst K/D", "Lägst dödlighet per insats", sorted(rated, key=lambda m: (-m["kd"], -m["games"])),
+         lambda m: f"{m['kd']:.2f}"),
+        ("Flitigast", "Flest inlämnade matcher", sorted(played, key=lambda m: (-m["games"], -m["wins"])),
+         lambda m: str(m["games"])),
+        ("Gravgrävare", "Flest dödsfall, med beklagande", sorted(played, key=lambda m: (-m["deaths"], m["games"])),
+         lambda m: str(m["deaths"])),
+    ]
+    return [{"title": t, "subtitle": s, "rows": [(m, fmt(m)) for m in rows[:3]]} for t, s, rows, fmt in lists]
+
+
+def fetch_match(match_id: int) -> tuple[dict | None, str | None]:
+    """(matchdata, felorsak). Hämtar från API:et och cachar. Körs bara för matcher som en offentlig medlem spelat."""
+    async def run():
+        api = DeadlockAPI()
+        try:
+            if not stats.item_catalog():
+                await stats.refresh_items(api, force=True)
+            return await api.match_inspect(match_id)
+        finally:
+            await api.close()
+    try:
+        data = asyncio.run(run())
+    except Exception:
+        log.exception("Matchhämtning misslyckades för %s", match_id)
+        return None, "error"
+    if data is None:
+        return None, "pending"
+    stats.cache_match(match_id, data)
+    return data, None
+
+
+def create_app() -> Flask:
+    app = Flask(__name__)
+    app.json.ensure_ascii = False
+    db.init()  # skapar saknade tabeller och kolumner om hemsidan startar före boten
+
+    app.jinja_env.filters["rel_time"] = rel_time
+    app.jinja_env.filters["clock"] = lambda s: f"{int(s) // 60}:{int(s) % 60:02d}"
+    app.jinja_env.filters["short"] = match_view.short
+
+    @app.context_processor
+    def helpers():
+        heroes = stats.hero_catalog()
+        return {
+            "rank_label": stats.rank_label,
+            "rank_image": rank_image_url,
+            "hero": lambda hid: heroes.get(hid) or {"name": f"Hjälte #{hid}", "image": None, "color": None},
+            "mode_name": lambda m: MATCH_MODE_NAMES.get(m, "Match"),
+            "member_name": lambda m: m.get("name") or "Namnlös medlem",
+            "min_games": stats.MIN_GAMES_RATE,
+        }
+
+    @app.get("/")
+    def index():
+        period = request.args.get("period", DEFAULT_PERIOD)
+        if period not in PERIODS:
+            period = DEFAULT_PERIOD
+        members = [rates(m) for m in stats.site_members(stats.since_ts(period))]
+        return render_template(
+            "index.html", members=members, toplists=toplists(members), period=period, periods=PERIODS,
+            totals={k: sum(m[k] for m in members) for k in ("games", "wins", "kills", "deaths")},
+        )
+
+    @app.get("/medlem/<int:account_id>")
+    def member(account_id: int):
+        m = stats.site_member(account_id)
+        if m is None:
+            abort(404)  # finns inte eller är privat: samma svar, så att ingen kan pröva sig fram
+        m["total"] = rates(m["total"])
+        m["week"] = rates(m["week"])
+        m["heroes"] = [rates(h) for h in m["heroes"]]
+        m["partners"] = [rates({**p, "kills": 0, "deaths": 0, "assists": 0}) for p in m["partners"]]
+        return render_template("member.html", m=m)
+
+    @app.get("/match/<int:match_id>")
+    def match(match_id: int):
+        info = stats.site_match(match_id)
+        if info is None:
+            abort(404)  # ingen offentlig medlem spelade: sidan är ingen allmän matchtjänst
+        data, problem = info["cached"], None
+        if data is None:
+            data, problem = fetch_match(match_id)
+        if data is None:
+            return render_template("match_pending.html", info=info, problem=problem), 200
+        view = match_view.build(data, info["public"], stats.hero_catalog(), stats.item_catalog())
+        return render_template("match.html", v=view, info=info)
+
+    @app.errorhandler(404)
+    def not_found(_):
+        return render_template("404.html"), 404
+
+    return app
+
+
+app = create_app()

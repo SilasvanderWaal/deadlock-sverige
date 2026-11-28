@@ -1,0 +1,8 @@
+[Unit]
+Description=Deadlock Sverige: säkerhetskopiera databasen
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/deadlock-sverige
+ExecStart=/opt/deadlock-sverige/deploy/backup.sh nightly

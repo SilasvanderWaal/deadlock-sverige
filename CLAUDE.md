@@ -1,0 +1,133 @@
+# Deadlock Sverige: Discord-bot
+
+Discord-bot för ett svenskt Deadlock-förbund (Valves MOBA). Vänserver, invite only. Boten kopplar medlemmar till
+Deadlock-konton, hämtar statistik från Deadlock API, ger rank-roller och driver rankningar. En Flask-hemsida
+för medlemsstatistik är planerad.
+
+## Kommandon
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env                       # fyll i DISCORD_TOKEN (+ GUILD_ID för snabb kommandosynk)
+python bot.py                              # kör boten
+python tests/test_all.py [ord ...]         # tester (falsk API-klient, mockad Discord, tillfällig databas); ord filtrerar på testnamn
+python scripts/probe.py <konto-id>         # skriver ut RÅA svar från Deadlock API: kör vid all API-osäkerhet
+flask --app web.app run --debug             # hemsidan lokalt
+docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:8000); SQLite ligger i ./data (volym)
+```
+
+## Drift och bidrag
+
+- Drift: Proxmox-LXC hämtar `ghcr.io`-avbilder (`compose.prod.yml`, `deploy/`). CI (`.github/workflows/ci.yml`)
+  kör testerna på Python 3.12 för varje PR och publicerar efter merge till `main`, som alltså går i drift inom
+  fem minuter. `deploy/update.sh` tar en säkerhetskopia före varje ny version.
+- Andra skickar PR:er: följ `CONTRIBUTING.md`. Migreringar får bara lägga till (tillbakarullning ska fungera).
+
+## Arkitektur
+
+- `web/`: Flask-hemsidan (`web/app.py`, mallar, `static/style.css`). Läser **bara** `stats.site_*` och
+  `stats.hero_catalog()`, som filtrerar på `members.public_stats = 1` i SQL. Använd aldrig `all_members()`, rankningar
+  eller stackfunktioner där. Sekretessbelagd och obefintlig akt ger samma 404. Tema: Deadlocks rökiga art déco i
+  marinblått och guld, mörkt läge som standard. Namn kommer från `members.display_name` (sparas vid profilsynk),
+  hjältar från tabellen `heroes` (`stats.refresh_heroes`, en gång per dygn).
+  Matchsidan `/match/<id>` (`web/match_view.py` gör om data till vy) finns bara för matcher där en samtyckt medlem
+  spelade (`stats.site_match`), så den kan inte användas för godtyckliga uppslag. Första besöket hämtar
+  `DeadlockAPI.match_inspect` (~0,6 MB kvot, ~45 kB sparat i `match_cache`); saknas matchen i API:et cachas inget.
+  Andra spelare än samtyckta medlemmar visas bara som hjälte, utan namn eller konto-ID. Items: tabellen `items`.
+- `stats.py` är statistiklagret: SQL, rankningar, hämtning, parsning av konto-ID. **Känner inte till Discord.**
+  Flask-hemsidan ska importera `db.py` och `stats.py` direkt, så håll dem fria från discord-importer.
+- `deadlock_api.py`: all kunskap om API:ets endpoints och fältnamn bor här och ingen annanstans.
+- `db.py`: SQLite-schema. Tabeller: `members` (discord_id ↔ account_id), `matches`, `ranks`, `hero_totals`, `profiles`, `patches`,
+  `mates` (lagkamrater per medlem, ≥ 3 matcher), `steam_names` (bara publikt visningsnamn), `heroes` och `items` (kataloger för hemsidan), `match_cache` (matchsidans data). Nya kolumner läggs till
+  med en migrering i `db.init()`, eftersom `CREATE TABLE IF NOT EXISTS` inte ändrar befintliga tabeller.
+- **Stackar och duos:** samma `match_id` räcker inte, medlemmar kan ha spelat mot varandra. Jämför alltid även
+  `matches.team`. Duo- och stackstatistik räknas ur vår egen `matches` (komplett historik); `mate-stats` används bara
+  för lagkamrater utanför förbundet.
+- `profile_sync.py`: rank-roll (en per rank, skapas vid behov) och foruminlägg per medlem med de tre mains som taggar.
+- `embeds.py`: delad presentation av en medlems akt. `cogs/`: slash-kommandon (members, leaderboard, compare, fun).
+- Kommandon läser bara från databasen. Ett bakgrundsjobb (`cogs/members.py`, `REFRESH_MINUTES`, standard 60)
+  hämtar data: rank + hjältestatistik i batch (två anrop för hela gruppen), matchhistorik per medlem.
+  **Undantag:** `/spelar-nu` frågar `/v1/matches/active` direkt (pågående matcher finns inte i databasen), och
+  `/match` hämtar en hel match via bulk-metadata (cachas i `DeadlockAPI._matches`, avslutade matcher ändras inte).
+- `cogs/reports.py`: jobb var 15:e minut. Veckorapport måndagar 09:00 Europe/Stockholm (`meta.weekly_report` = ISO-vecka,
+  så omstarter inte dubblerar), patchpåverkan när en patch är 7–10 dagar gammal (`patches.impact_posted`).
+  `rank_history` får en rad per ny badge (baslinje från `ranks` vid `db.init()`) och driver "rankrörelser".
+  Streaks räknas i `stats._runs`. Kräver `tzdata` (python:slim saknar tidszonsdata).
+- `cogs/economy.py`: förbundskronor (`wallets`), vadslagning (`bets`), veckans utmaningar (`stats.CHALLENGES`,
+  dras seedat på ISO-veckan; utbetalda i `challenge_done`) och prestationsroller som **roteras varje vecka**
+  (ägarens beslut, inte månadsvis). Rollinnehavare sparas i `role_holders`, eftersom boten utan medlems-intent inte
+  kan lista vem som har en roll. Ett vad avgörs av första matchen med `start_time >= placed_at`, så en pågående match
+  kan inte bettas på. Saldo debiteras villkorat (`balance >= stake`) och vad avgörs med `status = 'open'` i villkoret.
+- `cogs/deep.py`: `/hjälte` (ur `matches`), `/utmärkelser` (ur tabellen `scoreboard`, som fylls av
+  `stats.refresh_scoreboards` i det timvisa jobbet: `len(stats.AWARDS)` × 3 perioder anrop, ~2 MB analytics-kvot styck).
+- `cogs/help.py`: `/hjälp` och `/help` listar kommandoträdet grupperat per cog. En ny cog behöver en rubrik i
+  `help.SECTIONS`, annars hamnar den under "Övrigt".
+- `cogs/live.py`: matchflöde (eget jobb, `MATCH_FEED_MINUTES`, standard 10, bara om `MATCH_CHANNEL_ID` är satt).
+  Ett inlägg per (match, lag) i tabellen `match_feed`; bara matcher yngre än `stats.FEED_MAX_AGE` (3 h) postas.
+  Rankförändringar jämförs mot `ranks.announced_badge` (NULL = tyst baslinje), så de fångas oavsett vilken väg
+  ranken uppdaterades.
+  Matchflödet synkar också profilposten (och rank-rollen) för medlemmar med ny match eller ny rank, så forumet
+  följer flödets takt. `profile_sync` jämför ett fingeravtryck av hela profilen: oförändrad profil ger ingen redigering.
+
+## Deadlock API (https://api.deadlock-api.com/docs, spec: /openapi.json)
+
+Används: `/v1/players/{id}/match-history`, `/v1/players/rank` (batch), `/v1/players/hero-stats` (batch),
+`/v1/players/steam-search`, `/v1/players/{id}/mate-stats`, `/v1/players/steam` (batch, Steam-namn),
+`/v1/assets/heroes`, `/v1/matches/active`, `/v1/matches/metadata` (bulk), `/v2/patches` (Steam-HTML, görs om till Discord-markdown
+i `deadlock_api.html_to_markdown`; `cogs/patches.py` sparar i tabellen `patches` och publicerar i `PATCH_CHANNEL_ID`). Konto-ID är Steam32 (SteamID3). Auth är valfri: header `X-API-KEY`.
+
+- `badge` = tier·10 + division (1–6); 0 = orankad. Tier 1–11 = Initiate, Seeker, Acolyte, Sentinel, Mystic, Ritualist,
+  Emissary, Oracle, Phantom, Ascendant, Eternus (`stats.RANK_NAMES`, **verifierat** mot `/v1/assets/ranks` 2026-11-27;
+  den tidigare listan var fel för tier 3–7). Rankbild: `deadlock_api.rank_image_url(badge)`, publik URL.
+- `player_match_outcome`: 1 vinst, 2 förlust, 3/4 bestraffad (räknas som förlust). 0 (matcher från innan fältet fanns)
+  och 5 (ej poängsatt, t.ex. tidig avhoppare) räknas med resultat härlett ur `match_result == player_team`; regeln
+  stämde i 277 av 277 poängsatta matcher 2026-11-27. Street Brawl (`game_mode` 4) räknas inte, och ska inte heller
+  visas separat: **ägarens beslut 2026-11-28**, matcherna är inte av intresse. Föreslå inte att ta med dem.
+- `stats.refresh_history` tar bort rader som filtret avvisar, så databasen speglar alltid det aktuella filtret.
+- `game_mode`/`match_mode` är heltal i matchhistoriken. **Verifierat 2026-11-27** mot `/v1/matches/active` (som ger
+  både heltal och namn): game_mode 1 = Normal, 4 = StreetBrawl; match_mode 1 = Unranked, 4 = Ranked.
+- `/v1/matches/active` ser bara **topp 200 i spelets Watch-flik**. Tomt svar är normalt för vanliga spelare.
+- Matchstatistik: `/v1/matches/metadata` (bulk) med `account_ids` + `only_filtered_players=true` +
+  `include_player_final_stats=true` ger ~16 kB i stället för 1,5 MB per match från `/v1/matches/{id}/metadata`.
+  Kvoten räknas i lästa MB (65 000 MB/h per IP, ~6,5 MB per anrop). Nyligen spelade matcher kan saknas en stund.
+- Matchhistorik: 100 anrop/s per IP för sparade konton, men bara 10 anrop/h per IP för konton som är vänner med
+  API:ets bottar. Håll batch-anrop och `REFRESH_MINUTES` konservativa. 429/503/504 hanteras med `Retry-After`.
+- `/v1/analytics/scoreboards/players` (ett `sort_by`-mått per anrop, filtrerar på `account_ids`; standard är normal +
+  ranked/unranked, alltså samma urval som botens egna filter).
+
+## Konventioner
+
+- Svenska i all användarvänd text, kommentarer och docstrings. Koden (identifierare) är engelska.
+  **Undantag (ägarens beslut 2026-11-28):** på hemsidans statistiksidor har mått och kolumnrubriker spelets engelska
+  namn (Hero damage, Kill participation, Lane creeps ...), eftersom de svenska översättningarna var svåra att förstå.
+  Rubriker, löptext och förklaringar (`title` på kolumnrubriker) är fortfarande svenska. Gäller även boten
+  (matchflödet, `/match`, utmärkelser, `/jämför`). Ordet "svit" används inte: det heter streak (win/loss streak).
+- **Tonen är deadpan byråkrati:** "styrelsen", "protokoll", "akt", paragrafer, förlust som juridiskt ärende. Mörk humor och
+  ölskämt är välkomna men aldrig utropstecken eller smileys i regeltext, och skämten riktas mot spel och förluster,
+  aldrig mot grupper av människor. Ändra inte tonen utan att fråga.
+- Bara slash-kommandon, inga privilegierade intents. Bara `discord.Intents.default()`.
+- `members.public_stats`: offentligt är standard (**ägarens beslut 2026-11-28**: statistiken är redan publik i API:et).
+  Den som valt privat med `/synlighet` (`visibility_set_at` satt) får aldrig synas på hemsidan, inte ens som lagkamrat.
+- K/D och vinstprocent kräver minst 5 matcher i rankningar (`stats.MIN_GAMES_RATE`).
+- Rank-roller kräver *Manage Roles* och att botens roll ligger över dem. Forum-taggar max 20 per kanal (Discord-gräns),
+  vilket är färre än antalet hjältar: överskott utelämnas medvetet och rapporteras till användaren.
+- Lägg inte till hemligheter i git: `.env` och `data/` är gitignorerade.
+
+## Kända luckor och nästa steg
+
+1. Rank-roller har aldrig skapats på riktigt: alla sju medlemmar är fortfarande orankade 2026-11-28 (kontrollerat
+   direkt mot `/v1/players/rank`; två är mitt i kalibreringen, fem har aldrig spelat ranked). Behörigheten är
+   verifierad samma dag: botens roll har Manage Roles och är serverns enda roll, så nya roller hamnar under den.
+   Kontrollera första rank-rollen och första veckorotationen av prestationsroller (måndag).
+2. Boten har körts mot riktiga Discord. Verifierat i databasen 2026-11-28: matchflödet har postat, sex plånböcker
+   och ett vad finns, scoreboarden är fylld. Övriga nyare kommandon är bara testade mot riktigt API med mockad Discord.
+3. ~~`/synlighet`~~ klart 2026-11-28 (`cogs/members.py`). Hemsidan ska hämta medlemmar via `stats.public_members()`,
+   aldrig `all_members()`.
+4. Hemsidan finns (2026-11-28) men har bara körts mot en kopia av databasen, inte i Docker.
+5. Godkända funktionsidéer med prioritet och insats finns i `ROADMAP.md`. Läs den innan du föreslår nya funktioner.
+6. "Matcher saknas": kör `scripts/probe.py <konto-id>`. API:et är fullständigt för medlemmarna (kontrollerat med
+   `force_refetch`, max 1 anrop/h per IP); det som saknas är nästan alltid Street Brawl, som filtreras medvetet.
+7. "Matcher dröjer": API:et får bara matcher som någon skickar in. Utan ingest-verktyget kan det ta timmar till dygn.
+   `/matchdata` (`cogs/matchdata.py`) förklarar det för medlemmarna och visar `/v1/players/{id}/ingest-status` per
+   medlem. Installationslänkarna i cirkuläret är hämtade från deadlock-api.com/ingest-cache 2026-11-28.
+

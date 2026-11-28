@@ -1,0 +1,24 @@
+import os
+from dataclasses import dataclass
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+@dataclass(frozen=True)
+class Settings:
+    token: str = os.getenv("DISCORD_TOKEN", "")
+    api_key: str | None = os.getenv("DEADLOCK_API_KEY") or None
+    guild_id: int | None = int(os.environ["GUILD_ID"]) if os.getenv("GUILD_ID") else None
+    profile_forum_id: int | None = int(os.environ["PROFILE_FORUM_ID"]) if os.getenv("PROFILE_FORUM_ID") else None
+    patch_channel_id: int | None = int(os.environ["PATCH_CHANNEL_ID"]) if os.getenv("PATCH_CHANNEL_ID") else None
+    match_channel_id: int | None = int(os.environ["MATCH_CHANNEL_ID"]) if os.getenv("MATCH_CHANNEL_ID") else None
+    match_feed_minutes: int = int(os.getenv("MATCH_FEED_MINUTES", "10"))
+    # Veckorapport och patchpåverkan. Utelämnad = samma kanal som matchflödet.
+    report_channel_id: int | None = int(os.environ["REPORT_CHANNEL_ID"]) if os.getenv("REPORT_CHANNEL_ID") else None
+    db_path: str = os.getenv("DB_PATH", "data/forbund.db")
+    refresh_minutes: int = int(os.getenv("REFRESH_MINUTES", "60"))
+
+
+settings = Settings()

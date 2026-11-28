@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="sv" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>{% block title %}Förbundets register{% endblock %} · Deadlock Sverige</title>
+  <script>
+    // Mörkt läge är standard. Ett eget val sparas i webbläsaren och sätts innan sidan ritas.
+    try { const t = localStorage.getItem("tema"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='emblem.svg') }}" type="image/svg+xml">
+</head>
+<body>
+  <a class="skip" href="#innehall">Till innehållet</a>
+  <header class="masthead">
+    <div class="wrap masthead__inner">
+      <a class="brand" href="{{ url_for('index') }}">
+        <img class="brand__emblem" src="{{ url_for('static', filename='emblem.svg') }}" alt="" width="40" height="40">
+        <span class="brand__text">
+          <span class="brand__name">Deadlock Sverige</span>
+          <span class="brand__sub">Förbundets register</span>
+        </span>
+      </a>
+      <nav class="nav" aria-label="Huvudmeny">
+        <a href="{{ url_for('index') }}" {% if request.endpoint == 'index' %}aria-current="page"{% endif %}>Registret</a>
+        <button class="theme-toggle" type="button" aria-label="Byt mellan mörkt och ljust läge">
+          <span class="theme-toggle__dark">Ljust läge</span><span class="theme-toggle__light">Mörkt läge</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="innehall" class="wrap">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer__inner">
+      <p>Statistiken hämtas från Deadlock API, där den redan är publik, och arkiveras av förbundets bot.
+        Street Brawl räknas inte.</p>
+      <p>Medlemmar som inte vill synas här begär sekretess med <code>/synlighet läge:privat</code> i Discord.</p>
+      <p class="footer__fine">Inofficiell sida för en vänförening. Inte knuten till Valve.</p>
+    </div>
+  </footer>
+
+  <script>
+    document.querySelector(".theme-toggle").addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem("tema", next); } catch (e) {}
+    });
+  </script>
+</body>
+</html>

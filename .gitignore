@@ -1,0 +1,8 @@
+.env
+data/
+__pycache__/
+.venv/
+*.db
+*.db-journal
+.claude/settings.local.json
+.pytest_cache/

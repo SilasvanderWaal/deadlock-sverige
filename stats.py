@@ -1,0 +1,1197 @@
+"""Statistiklagret. Både Discord-boten och Flask-hemsidan ska bara prata med den här modulen."""
+import json
+import logging
+import re
+import time
+
+import db
+
+log = logging.getLogger(__name__)
+
+STEAM64_BASE = 76561197960265728
+RANK_NAMES = [
+    "Initiate", "Seeker", "Acolyte", "Sentinel", "Mystic", "Ritualist",
+    "Emissary", "Oracle", "Phantom", "Ascendant", "Eternus",
+]  # tier 1-11, verifierat mot /v1/assets/ranks 2026-11-27 (tier 0 = Obscurus = orankad)
+PERIODS = {"vecka": 7 * 86400, "månad": 30 * 86400, "totalt": None}
+METRICS = {
+    "vinster": "wins",
+    "matcher": "games",
+    "kd": "(CAST(total_kills AS REAL) / MAX(total_deaths, 1))",
+    "vinstprocent": "(CAST(wins AS REAL) / games)",
+}
+RATE_METRICS = {"kd", "vinstprocent"}
+MIN_GAMES_RATE = 5  # färre matcher än så gör kvoter till brus
+DIRECTIONS = {"högst": "DESC", "lägst": "ASC"}
+
+
+def parse_account_id(text: str) -> int | None:
+    """Tar konto-ID, SteamID64 eller steamcommunity.com/profiles/-länk. Vanity-länkar (/id/...) går inte."""
+    text = text.strip()
+    m = re.search(r"steamcommunity\.com/profiles/(\d{17})", text)
+    if m:
+        text = m.group(1)
+    if not text.isdigit():
+        return None
+    n = int(text)
+    if n >= STEAM64_BASE:
+        n -= STEAM64_BASE
+    return n if 0 < n < 2**32 else None
+
+
+def rank_label(badge: int | None) -> str:
+    if not badge:
+        return "Orankad"
+    tier, sub = divmod(int(badge), 10)
+    if 1 <= tier <= len(RANK_NAMES):
+        return f"{RANK_NAMES[tier - 1]} {sub}" if sub else RANK_NAMES[tier - 1]
+    return "Okänd rank"
+
+
+def rank_tier(badge: int | None) -> int | None:
+    if not badge:
+        return None
+    tier = int(badge) // 10
+    return tier if 1 <= tier <= len(RANK_NAMES) else None
+
+
+def since_ts(period: str) -> int:
+    seconds = PERIODS[period]
+    return 0 if seconds is None else int(time.time()) - seconds
+
+
+# --- medlemmar -------------------------------------------------------------
+
+def link(discord_id: int, account_id: int) -> None:
+    """Raises sqlite3.IntegrityError om kontot redan är kopplat till någon annan."""
+    with db.connect() as c:
+        c.execute(
+            "INSERT INTO members (discord_id, account_id, public_stats, linked_at) VALUES (?, ?, 1, ?) "
+            "ON CONFLICT(discord_id) DO UPDATE SET account_id = excluded.account_id, linked_at = excluded.linked_at",
+            (discord_id, account_id, int(time.time())),
+        )
+
+
+def get_account(discord_id: int) -> int | None:
+    with db.connect() as c:
+        row = c.execute("SELECT account_id FROM members WHERE discord_id = ?", (discord_id,)).fetchone()
+    return row["account_id"] if row else None
+
+
+def all_members() -> list:
+    with db.connect() as c:
+        return c.execute("SELECT discord_id, account_id FROM members").fetchall()
+
+
+def get_public(discord_id: int) -> bool | None:
+    """Om medlemmen syns på hemsidan, eller None om medlemmen saknar akt."""
+    with db.connect() as c:
+        row = c.execute("SELECT public_stats FROM members WHERE discord_id = ?", (discord_id,)).fetchone()
+    return bool(row["public_stats"]) if row else None
+
+
+def set_public(discord_id: int, public: bool) -> bool:
+    """Medlemmens eget val. Returnerar False om medlemmen saknar akt."""
+    with db.connect() as c:
+        return c.execute(
+            "UPDATE members SET public_stats = ?, visibility_set_at = ? WHERE discord_id = ?",
+            (int(public), int(time.time()), discord_id),
+        ).rowcount > 0
+
+
+def public_members() -> list:
+    """Bara medlemmar som är offentliga. Hemsidan får inte visa någon annan."""
+    with db.connect() as c:
+        return c.execute("SELECT discord_id, account_id FROM members WHERE public_stats = 1").fetchall()
+
+
+# --- hämtning --------------------------------------------------------------
+
+async def refresh_ranks(api, account_ids: list[int]) -> None:
+    """Rank för hela gruppen i ett anrop. Best effort: fel loggas men stoppar inget."""
+    if not account_ids:
+        return
+    try:
+        ranks = await api.ranks(account_ids)
+    except Exception:
+        log.exception("Rank-batch misslyckades")
+        return
+    now = int(time.time())
+    with db.connect() as c:
+        current = {r["account_id"]: r["badge"] for r in c.execute("SELECT account_id, badge FROM ranks")}
+        c.executemany(  # historik för "största klättrare": en rad per ny badge
+            "INSERT OR IGNORE INTO rank_history (account_id, badge, changed_at) VALUES (?, ?, ?)",
+            [(acc, badge, now) for acc, badge in ranks.items() if current.get(acc) != badge],
+        )
+        c.executemany(  # announced_badge lämnas orörd: den sköts av rankflödet (rank_changes)
+            "INSERT INTO ranks (account_id, badge, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(account_id) DO UPDATE SET badge = excluded.badge, updated_at = excluded.updated_at",
+            [(acc, badge, now) for acc, badge in ranks.items()],
+        )
+
+
+async def refresh_overview(api, account_ids: list[int]) -> None:
+    """Rank och hjältestatistik för hela gruppen med två anrop. Best effort: fel loggas men stoppar inget."""
+    if not account_ids:
+        return
+    await refresh_ranks(api, account_ids)
+    try:
+        heroes = await api.hero_stats(account_ids)
+    except Exception:
+        log.exception("Hjältestatistik-batch misslyckades")
+        heroes = []
+    with db.connect() as c:
+        for acc in {h["account_id"] for h in heroes}:
+            c.execute("DELETE FROM hero_totals WHERE account_id = ?", (acc,))
+        c.executemany(
+            "INSERT OR REPLACE INTO hero_totals (account_id, hero_id, games, wins, kills, deaths, assists) "
+            "VALUES (:account_id, :hero_id, :games, :wins, :kills, :deaths, :assists)",
+            heroes,
+        )
+
+
+async def refresh_history(api, account_id: int) -> int:
+    """Hämtar och lagrar matchhistorik. Kastar fel vid API-problem. Returnerar antal räknade matcher.
+
+    Rader som filtret avvisar tas bort, så att äldre versioners ofiltrerade rader inte blåser upp siffrorna.
+    """
+    matches, rejected = await api.match_history(account_id)
+    with db.connect() as c:
+        c.executemany(
+            "DELETE FROM matches WHERE account_id = ? AND match_id = ?", [(account_id, mid) for mid in rejected]
+        )
+        c.executemany(
+            "INSERT OR REPLACE INTO matches (match_id, account_id, start_time, hero_id, team, match_mode, kills, "
+            "deaths, assists, won, duration_s, net_worth) VALUES (:match_id, :account_id, :start_time, :hero_id, "
+            ":team, :match_mode, :kills, :deaths, :assists, :won, :duration_s, :net_worth)",
+            matches,
+        )
+    return len(matches)
+
+
+MATE_MIN_GAMES = 3      # lagkamrater med färre gemensamma matcher sparas inte (slumpade spelare)
+STRANGER_NAME_LIMIT = 10  # Steam-namn hämtas bara för de vanligaste icke-medlemmarna per medlem
+
+
+async def refresh_mates(api, account_ids: list[int]) -> None:
+    """Lagkamrater per medlem (ett anrop per medlem) och Steam-namn för de vanligaste (ett anrop totalt).
+
+    Best effort: fel loggas men stoppar inget. Bara det publika Steam-namnet sparas.
+    """
+    if not account_ids:
+        return
+    members = set(account_ids) | {r["account_id"] for r in all_members()}
+    wanted_names: set[int] = set()
+    for acc in account_ids:
+        try:
+            mates = await api.mate_stats(acc)
+        except Exception:
+            log.exception("Lagkamrater misslyckades för %s", acc)
+            continue
+        mates = [m for m in mates if m["games"] >= MATE_MIN_GAMES]
+        with db.connect() as c:
+            c.execute("DELETE FROM mates WHERE account_id = ?", (acc,))
+            c.executemany(
+                "INSERT INTO mates (account_id, mate_id, games, wins) VALUES (?, ?, ?, ?)",
+                [(acc, m["mate_id"], m["games"], m["wins"]) for m in mates],
+            )
+        strangers = sorted((m for m in mates if m["mate_id"] not in members), key=lambda m: -m["games"])
+        wanted_names.update(m["mate_id"] for m in strangers[:STRANGER_NAME_LIMIT])
+    if not wanted_names:
+        return
+    try:
+        names = await api.steam_names(sorted(wanted_names))
+    except Exception:
+        log.exception("Steam-namn misslyckades")
+        return
+    now = int(time.time())
+    with db.connect() as c:
+        c.executemany(
+            "INSERT OR REPLACE INTO steam_names (account_id, name, updated_at) VALUES (?, ?, ?)",
+            [(acc, name, now) for acc, name in names.items()],
+        )
+
+
+async def refresh_member(api, account_id: int) -> int:
+    """En medlem: historik (kastar fel) plus rank, hjältestatistik och lagkamrater (best effort)."""
+    n = await refresh_history(api, account_id)
+    await refresh_overview(api, [account_id])
+    await refresh_mates(api, [account_id])
+    return n
+
+
+# --- frågor ----------------------------------------------------------------
+
+def totals(account_id: int, since: int = 0) -> dict:
+    """Summerade matcher från och med `since` (unix-tid, 0 = hela arkivet)."""
+    with db.connect() as c:
+        row = c.execute(
+            "SELECT COUNT(*) AS games, COALESCE(SUM(won), 0) AS wins, COALESCE(SUM(kills), 0) AS kills, "
+            "COALESCE(SUM(deaths), 0) AS deaths, COALESCE(SUM(assists), 0) AS assists "
+            "FROM matches WHERE account_id = ? AND start_time >= ?",
+            (account_id, since),
+        ).fetchone()
+    return dict(row)
+
+
+def profile(account_id: int) -> dict:
+    total = totals(account_id)
+    with db.connect() as c:
+        heroes = c.execute(  # hela historiken (hero-stats) om vi har den, annars det vi har arkiverat
+            "SELECT hero_id, games, wins FROM hero_totals WHERE account_id = ? "
+            "ORDER BY games DESC, wins DESC, hero_id LIMIT 3",
+            (account_id,),
+        ).fetchall()
+        if not heroes:
+            heroes = c.execute(
+                "SELECT hero_id, COUNT(*) AS games, SUM(won) AS wins FROM matches "
+                "WHERE account_id = ? GROUP BY hero_id ORDER BY games DESC, wins DESC, hero_id LIMIT 3",
+                (account_id,),
+            ).fetchall()
+        rank = c.execute("SELECT badge FROM ranks WHERE account_id = ?", (account_id,)).fetchone()
+    return {"total": total, "streak": streaks(account_id)["current"], "heroes": [dict(h) for h in heroes], "badge": rank["badge"] if rank else None}
+
+
+def leaderboard(since: int, metric: str = "vinster", direction: str = "högst", limit: int = 10) -> list[dict]:
+    min_games = MIN_GAMES_RATE if metric in RATE_METRICS else 1
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT mem.discord_id, COUNT(*) AS games, SUM(m.won) AS wins, SUM(m.kills) AS total_kills, "
+            "SUM(m.deaths) AS total_deaths, SUM(m.assists) AS total_assists "
+            "FROM members mem JOIN matches m ON m.account_id = mem.account_id "
+            "WHERE m.start_time >= ? GROUP BY mem.account_id HAVING COUNT(*) >= ? "
+            f"ORDER BY {METRICS[metric]} {DIRECTIONS[direction]}, games DESC LIMIT ?",
+            (since, min_games, limit),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def gravediggers(since: int, limit: int = 5) -> list[dict]:
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT mem.discord_id, COUNT(*) AS games, SUM(m.deaths) AS total_deaths, MAX(m.deaths) AS worst "
+            "FROM members mem JOIN matches m ON m.account_id = mem.account_id "
+            "WHERE m.start_time >= ? GROUP BY mem.account_id ORDER BY total_deaths DESC LIMIT ?",
+            (since, limit),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+# --- socialt: vem spelar med vem ---------------------------------------------
+
+def duo_partners(account_id: int, since: int = 0) -> list[dict]:
+    """Medlemmar som spelat i samma lag som `account_id`, ur vår egen matchhistorik.
+
+    Returnerar [{discord_id, games, wins}], flest matcher först. Kräver att `team` är känt.
+    """
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT mem.discord_id, COUNT(*) AS games, SUM(me.won) AS wins "
+            "FROM matches me JOIN matches o ON o.match_id = me.match_id AND o.team = me.team "
+            "AND o.account_id != me.account_id "
+            "JOIN members mem ON mem.account_id = o.account_id "
+            "WHERE me.account_id = ? AND me.start_time >= ? AND me.team IS NOT NULL "
+            "GROUP BY o.account_id ORDER BY games DESC",
+            (account_id, since),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def frequent_strangers(account_id: int, limit: int = 3) -> list[dict]:
+    """Vanligaste lagkamraterna som inte är medlemmar (hela historiken, från mate-stats)."""
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT m.mate_id, m.games, m.wins, s.name FROM mates m "
+            "LEFT JOIN steam_names s ON s.account_id = m.mate_id "
+            "WHERE m.account_id = ? AND m.mate_id NOT IN (SELECT account_id FROM members) "
+            "ORDER BY m.games DESC LIMIT ?",
+            (account_id, limit),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def _stack_matches(since: int) -> list[dict]:
+    """En rad per (match, lag) där minst två medlemmar spelade tillsammans, nyast först."""
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT m.match_id, m.team, MAX(m.start_time) AS start_time, MAX(m.won) AS won, "
+            "GROUP_CONCAT(mem.discord_id) AS ids "
+            "FROM matches m JOIN members mem ON mem.account_id = m.account_id "
+            "WHERE m.start_time >= ? AND m.team IS NOT NULL "
+            "GROUP BY m.match_id, m.team HAVING COUNT(*) >= 2 ORDER BY start_time DESC",
+            (since,),
+        ).fetchall()
+    return [
+        {"discord_ids": tuple(sorted(int(i) for i in r["ids"].split(","))), "won": r["won"], "start_time": r["start_time"]}
+        for r in rows
+    ]
+
+
+def stacks(since: int = 0, size: int | None = None) -> list[dict]:
+    """Serverstackar: exakt samma uppsättning medlemmar i samma lag.
+
+    `size` = 2 för duos, 3 för trios osv., None för alla storlekar. Returnerar
+    [{discord_ids, games, wins, streak}] där streak > 0 är win streak och < 0 loss streak (nuvarande).
+    """
+    groups: dict[tuple, dict] = {}
+    for m in _stack_matches(since):  # nyast först, så streaken räknas från senaste matchen
+        ids = m["discord_ids"]
+        if size and len(ids) != size:
+            continue
+        g = groups.setdefault(ids, {"discord_ids": ids, "games": 0, "wins": 0, "streak": 0, "_open": True})
+        g["games"] += 1
+        g["wins"] += m["won"]
+        step = 1 if m["won"] else -1
+        if g["_open"] and (g["streak"] == 0 or (g["streak"] > 0) == (step > 0)):
+            g["streak"] += step
+        else:
+            g["_open"] = False
+    for g in groups.values():
+        del g["_open"]
+    return sorted(groups.values(), key=lambda g: -g["games"])
+
+
+def last_match_teammates(account_id: int) -> list[dict]:
+    """Medlemmar i samma lag i medlemmens senaste match, med gemensam statistik över hela arkivet."""
+    last = last_match(account_id)
+    if not last or last.get("team") is None:
+        return []
+    with db.connect() as c:
+        mates = c.execute(
+            "SELECT mem.discord_id, mem.account_id FROM matches m JOIN members mem ON mem.account_id = m.account_id "
+            "WHERE m.match_id = ? AND m.team = ? AND m.account_id != ?",
+            (last["match_id"], last["team"], account_id),
+        ).fetchall()
+    duo = {d["discord_id"]: d for d in duo_partners(account_id)}
+    return [duo[r["discord_id"]] for r in mates if r["discord_id"] in duo]
+
+
+# --- utmärkelser (API:ets scoreboard) ---------------------------------------
+
+# (API-mått, utmärkelse, format). Varje mått är ett anrop per period; håll listan kort.
+AWARDS = [
+    ("avg_player_damage_per_match", "Mest hero damage per match", "{:.0f}"),
+    ("avg_damage_taken_per_match", "Frontlinjens martyr (mest damage taken)", "{:.0f}"),
+    ("avg_net_worth_per_match", "Förbundets kapitalist (mest souls)", "{:.0f}"),
+    ("avg_last_hits_per_match", "Flitigaste farmare (last hits)", "{:.1f}"),
+    ("avg_assists_per_match", "Mest osjälviska (assists)", "{:.1f}"),
+    ("avg_boss_damage_per_match", "Objektivfokus (objective damage)", "{:.0f}"),
+    ("max_kills_per_match", "Största enskilda insats (kills i en match)", "{:.0f}"),
+    ("max_deaths_per_match", "Mörkaste enskilda kväll (flest deaths i en match)", "{:.0f}"),
+]
+
+
+async def refresh_scoreboards(api, account_ids: list[int]) -> None:
+    """Alla utmärkelser för alla perioder (len(AWARDS) × len(PERIODS) anrop). Best effort."""
+    if not account_ids:
+        return
+    now = int(time.time())
+    for period in PERIODS:
+        since = since_ts(period)
+        for metric, _, _ in AWARDS:
+            try:
+                rows = await api.scoreboard(metric, account_ids, since, MIN_GAMES_RATE)
+            except Exception:
+                log.exception("Scoreboard %s/%s misslyckades", period, metric)
+                continue
+            with db.connect() as c:
+                c.execute("DELETE FROM scoreboard WHERE period = ? AND metric = ?", (period, metric))
+                c.executemany(
+                    "INSERT INTO scoreboard (period, metric, account_id, value, matches, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    [(period, metric, r["account_id"], r["value"], r["matches"], now) for r in rows],
+                )
+
+
+def awards(period: str) -> list[dict]:
+    """[{metric, title, fmt, rows: [{discord_id, value, matches}] (bäst först)}] för utmärkelser med data."""
+    out = []
+    with db.connect() as c:
+        for metric, title, fmt in AWARDS:
+            rows = c.execute(
+                "SELECT mem.discord_id, s.value, s.matches, s.updated_at FROM scoreboard s "
+                "JOIN members mem ON mem.account_id = s.account_id "
+                "WHERE s.period = ? AND s.metric = ? ORDER BY s.value DESC",
+                (period, metric),
+            ).fetchall()
+            if rows:
+                out.append({"metric": metric, "title": title, "fmt": fmt, "rows": [dict(r) for r in rows]})
+    return out
+
+
+# --- hjältar ------------------------------------------------------------------
+
+def hero_board(hero_id: int, since: int = 0) -> list[dict]:
+    """Medlemmar som spelat hjälten: [{discord_id, games, wins, kills, deaths, assists}], flest matcher först."""
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT mem.discord_id, COUNT(*) AS games, SUM(m.won) AS wins, SUM(m.kills) AS kills, "
+            "SUM(m.deaths) AS deaths, SUM(m.assists) AS assists, MAX(m.start_time) AS last_played "
+            "FROM matches m JOIN members mem ON mem.account_id = m.account_id "
+            "WHERE m.hero_id = ? AND m.start_time >= ? GROUP BY m.account_id ORDER BY games DESC, wins DESC",
+            (hero_id, since),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def member_heroes(account_id: int, since: int = 0) -> list[dict]:
+    """En medlems hjältar: [{hero_id, games, wins, kills, deaths, assists, last_played}], flest matcher först."""
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT hero_id, COUNT(*) AS games, SUM(won) AS wins, SUM(kills) AS kills, SUM(deaths) AS deaths, "
+            "SUM(assists) AS assists, MAX(start_time) AS last_played FROM matches "
+            "WHERE account_id = ? AND start_time >= ? AND hero_id IS NOT NULL "
+            "GROUP BY hero_id ORDER BY games DESC, wins DESC",
+            (account_id, since),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def latest_match_id(account_id: int) -> int | None:
+    with db.connect() as c:
+        row = c.execute(
+            "SELECT match_id FROM matches WHERE account_id = ? ORDER BY start_time DESC LIMIT 1", (account_id,)
+        ).fetchone()
+    return row["match_id"] if row else None
+
+
+# --- streaks --------------------------------------------------------------------
+
+def _runs(results: list[tuple[int, int]]) -> dict:
+    """Streaks ur [(start_time, won)] i tidsordning.
+
+    {current (> 0 vinster i rad, < 0 förluster i rad), longest_win, longest_loss,
+     loss_from, loss_to (start_time för första och sista matchen i längsta loss streaken)}
+    """
+    out = {"current": 0, "longest_win": 0, "longest_loss": 0, "loss_from": None, "loss_to": None}
+    run, run_start = 0, None
+    for ts, won in results:
+        step = 1 if won else -1
+        if run == 0 or (run > 0) != (step > 0):
+            run, run_start = step, ts
+        else:
+            run += step
+        if run > out["longest_win"]:
+            out["longest_win"] = run
+        if -run > out["longest_loss"]:
+            out["longest_loss"], out["loss_from"], out["loss_to"] = -run, run_start, ts
+    out["current"] = run
+    return out
+
+
+def streaks(account_id: int, since: int = 0) -> dict:
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT start_time, won FROM matches WHERE account_id = ? AND start_time >= ? ORDER BY start_time",
+            (account_id, since),
+        ).fetchall()
+    return _runs([(r["start_time"], r["won"]) for r in rows])
+
+
+def all_streaks(since: int = 0) -> list[dict]:
+    """[{discord_id, account_id, **streaks}] för alla medlemmar med matcher under perioden."""
+    out = []
+    for m in all_members():
+        s = streaks(m["account_id"], since)
+        if s["longest_win"] or s["longest_loss"]:
+            out.append({"discord_id": m["discord_id"], "account_id": m["account_id"], **s})
+    return out
+
+
+# --- veckorapport -----------------------------------------------------------------
+
+def rank_steps(badge: int | None) -> int:
+    """Badge som antal divisioner från botten (tier 1 div 1 = 1), så att klättring kan jämföras."""
+    if not badge:
+        return 0
+    tier, sub = divmod(int(badge), 10)
+    return (tier - 1) * 6 + sub
+
+
+def climbers(since: int) -> list[dict]:
+    """[{discord_id, old, new, steps}] för medlemmar vars rank ändrats sedan `since`, mest klättring först."""
+    out = []
+    with db.connect() as c:
+        for m in c.execute(
+            "SELECT mem.discord_id, r.account_id, r.badge FROM ranks r JOIN members mem ON mem.account_id = r.account_id"
+        ).fetchall():
+            before = c.execute(
+                "SELECT badge FROM rank_history WHERE account_id = ? AND changed_at < ? ORDER BY changed_at DESC LIMIT 1",
+                (m["account_id"], since),
+            ).fetchone()
+            if before is None:  # ingen känd rank före perioden: ta den första under perioden
+                before = c.execute(
+                    "SELECT badge FROM rank_history WHERE account_id = ? ORDER BY changed_at LIMIT 1", (m["account_id"],)
+                ).fetchone()
+            if before and before["badge"] != m["badge"]:
+                out.append({
+                    "discord_id": m["discord_id"], "old": before["badge"], "new": m["badge"],
+                    "steps": rank_steps(m["badge"]) - rank_steps(before["badge"]),
+                })
+    return sorted(out, key=lambda r: -r["steps"])
+
+
+def tragic_match(since: int) -> dict | None:
+    """Periodens mest tragiska förlust: flest dödsfall, därefter färst kills."""
+    with db.connect() as c:
+        row = c.execute(
+            "SELECT m.*, mem.discord_id FROM matches m JOIN members mem ON mem.account_id = m.account_id "
+            "WHERE m.start_time >= ? AND m.won = 0 ORDER BY m.deaths DESC, m.kills ASC LIMIT 1",
+            (since,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def federation_totals(since: int) -> dict:
+    """Förbundets samlade matcher under perioden. En match med flera medlemmar i samma lag räknas en gång."""
+    with db.connect() as c:
+        row = c.execute(
+            "SELECT COUNT(*) AS games, COALESCE(SUM(won), 0) AS wins FROM ("
+            "SELECT m.match_id, m.team, MAX(m.won) AS won FROM matches m "
+            "JOIN members mem ON mem.account_id = m.account_id WHERE m.start_time >= ? GROUP BY m.match_id, m.team)",
+            (since,),
+        ).fetchone()
+    return dict(row)
+
+
+def get_meta(key: str) -> str | None:
+    with db.connect() as c:
+        row = c.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else None
+
+
+def set_meta(key: str, value: str) -> None:
+    with db.connect() as c:
+        c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
+
+
+# --- patchpåverkan -------------------------------------------------------------
+
+IMPACT_WINDOW = 14 * 86400  # jämför två veckor före med två veckor efter
+IMPACT_MIN_GAMES = 3         # per sida, per medlem eller (medlem, hjälte)
+
+
+def _record(c, account_id: int, start: int, end: int, hero_id: int | None = None) -> dict:
+    sql = "SELECT COUNT(*) AS games, COALESCE(SUM(won), 0) AS wins FROM matches WHERE account_id = ? AND start_time >= ? AND start_time < ?"
+    args = [account_id, start, end]
+    if hero_id is not None:
+        sql += " AND hero_id = ?"
+        args.append(hero_id)
+    return dict(c.execute(sql, args).fetchone())
+
+
+def patch_impact(published: int, now: int | None = None) -> dict:
+    """Vinstprocent före och efter en patch.
+
+    {members: [{discord_id, before, after}], heroes: [{discord_id, hero_id, before, after}]}, där before/after är
+    {games, wins}. Bara poster med minst IMPACT_MIN_GAMES matcher på båda sidor tas med.
+    """
+    now = now or int(time.time())
+    b0, b1 = published - IMPACT_WINDOW, published
+    a0, a1 = published, min(published + IMPACT_WINDOW, now)
+    members, heroes = [], []
+    with db.connect() as c:
+        for m in all_members():
+            before, after = _record(c, m["account_id"], b0, b1), _record(c, m["account_id"], a0, a1)
+            if before["games"] >= IMPACT_MIN_GAMES and after["games"] >= IMPACT_MIN_GAMES:
+                members.append({"discord_id": m["discord_id"], "before": before, "after": after})
+            hero_ids = [r["hero_id"] for r in c.execute(
+                "SELECT DISTINCT hero_id FROM matches WHERE account_id = ? AND start_time >= ? AND start_time < ?",
+                (m["account_id"], b0, a1),
+            )]
+            for hid in hero_ids:
+                hb, ha = _record(c, m["account_id"], b0, b1, hid), _record(c, m["account_id"], a0, a1, hid)
+                if hb["games"] >= IMPACT_MIN_GAMES and ha["games"] >= IMPACT_MIN_GAMES:
+                    heroes.append({"discord_id": m["discord_id"], "hero_id": hid, "before": hb, "after": ha})
+    return {"members": members, "heroes": heroes, "after_days": (a1 - a0) / 86400}
+
+
+def patch_for_impact(min_age: int = 7 * 86400, max_age: int = 10 * 86400) -> dict | None:
+    """Nyaste patch som är mellan en vecka och tio dagar gammal och inte fått sin påverkan publicerad."""
+    now = int(time.time())
+    with db.connect() as c:
+        row = c.execute(
+            "SELECT * FROM patches WHERE published <= ? AND published >= ? AND COALESCE(impact_posted, 0) = 0 "
+            "ORDER BY published DESC LIMIT 1",
+            (now - min_age, now - max_age),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def mark_impact_posted(link: str) -> None:
+    with db.connect() as c:
+        c.execute("UPDATE patches SET impact_posted = 1 WHERE link = ?", (link,))
+
+
+# --- förbundskronor och vadslagning --------------------------------------------
+
+START_BALANCE = 1000
+WEEKLY_ALLOWANCE = 100
+MIN_STAKE = 10
+HOUSE_MARGIN = 0.95          # 5 % förvaltningsavgift på oddsen
+BET_EXPIRY = 24 * 3600       # ingen match inom ett dygn: insatsen betalas tillbaka
+ODDS_WINDOW = 30 * 86400     # vinstprocenten som oddsen bygger på
+
+
+def balance(discord_id: int) -> int:
+    """Saldo; nya medlemmar får startkapitalet första gången de syns."""
+    with db.connect() as c:
+        c.execute("INSERT OR IGNORE INTO wallets (discord_id, balance) VALUES (?, ?)", (discord_id, START_BALANCE))
+        return c.execute("SELECT balance FROM wallets WHERE discord_id = ?", (discord_id,)).fetchone()["balance"]
+
+
+def credit(discord_id: int, amount: int) -> int:
+    balance(discord_id)  # säkerställ plånbok
+    with db.connect() as c:
+        c.execute("UPDATE wallets SET balance = balance + ? WHERE discord_id = ?", (amount, discord_id))
+        return c.execute("SELECT balance FROM wallets WHERE discord_id = ?", (discord_id,)).fetchone()["balance"]
+
+
+def richest(limit: int = 10) -> list[dict]:
+    for m in all_members():  # alla medlemmar ska synas, även de som aldrig rört sina pengar
+        balance(m["discord_id"])
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT w.discord_id, w.balance FROM wallets w JOIN members mem ON mem.discord_id = w.discord_id "
+            "ORDER BY w.balance DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def pay_allowance() -> int:
+    """Veckobidrag till alla länkade medlemmar. Returnerar antal mottagare."""
+    members = all_members()
+    for m in members:
+        credit(m["discord_id"], WEEKLY_ALLOWANCE)
+    return len(members)
+
+
+def odds_for(target_account: int, outcome: int, now: int | None = None) -> float:
+    """Odds på att medlemmen vinner (1) eller förlorar (0) nästa match."""
+    now = now or int(time.time())
+    t = totals(target_account, now - ODDS_WINDOW)
+    p_win = t["wins"] / t["games"] if t["games"] >= MIN_GAMES_RATE else 0.5
+    p = p_win if outcome else 1 - p_win
+    p = min(max(p, 0.25), 0.75)  # ingen ska kunna få absurda odds på en enda match
+    return round(HOUSE_MARGIN / p, 2)
+
+
+class BetError(ValueError):
+    """Ogiltigt vad. Meddelandet visas för användaren."""
+
+
+def place_bet(bettor_id: int, target_id: int, outcome: int, stake: int, now: int | None = None) -> dict:
+    now = now or int(time.time())
+    target_account = get_account(target_id)
+    if not target_account:
+        raise BetError("Medlemmen saknar akt och kan inte bli föremål för vadslagning.")
+    if bettor_id == target_id and outcome == 0:
+        raise BetError("Vad på egen förlust är inte tillåtna. Styrelsen litar inte på någon.")
+    if stake < MIN_STAKE:
+        raise BetError(f"Minsta insats är {MIN_STAKE} kronor.")
+    odds = odds_for(target_account, outcome, now)
+    with db.connect() as c:
+        c.execute("INSERT OR IGNORE INTO wallets (discord_id, balance) VALUES (?, ?)", (bettor_id, START_BALANCE))
+        if c.execute(
+            "SELECT 1 FROM bets WHERE bettor_id = ? AND target_id = ? AND status = 'open'", (bettor_id, target_id)
+        ).fetchone():
+            raise BetError("Du har redan ett öppet vad på den medlemmen. Invänta utgången.")
+        # Villkorad debitering: saldot kan inte bli negativt ens om två vad läggs samtidigt.
+        cur = c.execute(
+            "UPDATE wallets SET balance = balance - ? WHERE discord_id = ? AND balance >= ?", (stake, bettor_id, stake)
+        )
+        if cur.rowcount == 0:
+            have = c.execute("SELECT balance FROM wallets WHERE discord_id = ?", (bettor_id,)).fetchone()["balance"]
+            raise BetError(f"Otillräckligt saldo. Du har {have} kronor.")
+        bet_id = c.execute(
+            "INSERT INTO bets (bettor_id, target_id, outcome, stake, odds, placed_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (bettor_id, target_id, outcome, stake, odds, now),
+        ).lastrowid
+    return {"id": bet_id, "odds": odds, "payout": round(stake * odds), "balance": balance(bettor_id)}
+
+
+def open_bets() -> list[dict]:
+    with db.connect() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM bets WHERE status = 'open' ORDER BY placed_at").fetchall()]
+
+
+def settle_bets(now: int | None = None) -> list[dict]:
+    """Avgör öppna vad mot den första matchen som startade efter vadet. Returnerar avgjorda vad.
+
+    En match som redan pågick när vadet lades räknas inte (start_time < placed_at).
+    """
+    now = now or int(time.time())
+    settled = []
+    for bet in open_bets():
+        account = get_account(bet["target_id"])
+        with db.connect() as c:
+            match = c.execute(
+                "SELECT match_id, won, kills, deaths, assists, hero_id FROM matches "
+                "WHERE account_id = ? AND start_time >= ? ORDER BY start_time LIMIT 1",
+                (account, bet["placed_at"]),
+            ).fetchone() if account else None
+            if match:
+                won = int(match["won"]) == bet["outcome"]
+                status = "won" if won else "lost"
+                payout = round(bet["stake"] * bet["odds"]) if won else 0
+            elif now - bet["placed_at"] >= BET_EXPIRY or not account:
+                status, payout = "refunded", bet["stake"]
+            else:
+                continue
+            # status = 'open' i villkoret: ett vad avgörs bara en gång även om två jobb kör samtidigt
+            cur = c.execute(
+                "UPDATE bets SET status = ?, match_id = ?, settled_at = ? WHERE id = ? AND status = 'open'",
+                (status, match["match_id"] if match else None, now, bet["id"]),
+            )
+            if cur.rowcount == 0:
+                continue
+        if payout:
+            credit(bet["bettor_id"], payout)
+        settled.append({**bet, "status": status, "payout": payout, "match": dict(match) if match else None})
+    return settled
+
+
+# --- veckans utmaningar ------------------------------------------------------------
+
+def _wins_on_new_hero(c, acc, since, until):
+    row = c.execute(
+        "SELECT MAX(w) FROM (SELECT SUM(won) AS w FROM matches WHERE account_id = ? AND start_time >= ? "
+        "AND start_time < ? AND hero_id NOT IN (SELECT hero_id FROM matches WHERE account_id = ? AND start_time < ? "
+        "AND hero_id IS NOT NULL) GROUP BY hero_id)",
+        (acc, since, until, acc, since),
+    ).fetchone()
+    return row[0] or 0
+
+
+def _stack_games(c, acc, since, until):
+    return c.execute(
+        "SELECT COUNT(DISTINCT me.match_id) FROM matches me JOIN matches o ON o.match_id = me.match_id "
+        "AND o.team = me.team AND o.account_id != me.account_id JOIN members mem ON mem.account_id = o.account_id "
+        "WHERE me.account_id = ? AND me.start_time >= ? AND me.start_time < ?",
+        (acc, since, until),
+    ).fetchone()[0]
+
+
+def _deathless_wins(c, acc, since, until):
+    return c.execute(
+        "SELECT COUNT(*) FROM matches WHERE account_id = ? AND start_time >= ? AND start_time < ? AND won = 1 AND deaths = 0",
+        (acc, since, until),
+    ).fetchone()[0]
+
+
+def _win_run(c, acc, since, until):
+    rows = c.execute(
+        "SELECT start_time, won FROM matches WHERE account_id = ? AND start_time >= ? AND start_time < ? ORDER BY start_time",
+        (acc, since, until),
+    ).fetchall()
+    return _runs([(r[0], r[1]) for r in rows])["longest_win"]
+
+
+def _max_kills(c, acc, since, until):
+    return c.execute(
+        "SELECT COALESCE(MAX(kills), 0) FROM matches WHERE account_id = ? AND start_time >= ? AND start_time < ?",
+        (acc, since, until),
+    ).fetchone()[0]
+
+
+def _distinct_hero_wins(c, acc, since, until):
+    return c.execute(
+        "SELECT COUNT(DISTINCT hero_id) FROM matches WHERE account_id = ? AND start_time >= ? AND start_time < ? AND won = 1",
+        (acc, since, until),
+    ).fetchone()[0]
+
+
+def _games(c, acc, since, until):
+    return c.execute(
+        "SELECT COUNT(*) FROM matches WHERE account_id = ? AND start_time >= ? AND start_time < ?", (acc, since, until)
+    ).fetchone()[0]
+
+
+# id: (text, mål, belöning, mätfunktion). Varje vecka dras CHALLENGES_PER_WEEK av dem.
+CHALLENGES = {
+    "ny_hjalte": ("Vinn 3 matcher med en hjälte du aldrig spelat före veckan", 3, 400, _wins_on_new_hero),
+    "stack": ("Spela 5 matcher i samma lag som en annan medlem", 5, 200, _stack_games),
+    "felfri": ("Vinn en match utan att dö", 1, 400, _deathless_wins),
+    "svit": ("Vinn 3 matcher i rad", 3, 300, _win_run),  # id:t är sparat i challenge_done: byt inte namn
+    "kills": ("Gör minst 15 kills i en och samma match", 15, 250, _max_kills),
+    "mangsidig": ("Vinn med 3 olika hjältar", 3, 250, _distinct_hero_wins),
+    "flit": ("Spela 15 matcher", 15, 150, _games),
+}
+CHALLENGES_PER_WEEK = 3
+
+
+def week_challenges(week: str) -> list[str]:
+    """Veckans utmaningar, samma för alla och samma vid varje omstart (seedat på veckan)."""
+    import random
+    return sorted(random.Random(week).sample(sorted(CHALLENGES), CHALLENGES_PER_WEEK))
+
+
+def challenge_progress(week: str, since: int, until: int) -> list[dict]:
+    """[{challenge, text, goal, reward, members: [{discord_id, progress, done, claimed}]}]."""
+    out = []
+    with db.connect() as c:
+        claimed = {(r["challenge"], r["discord_id"]) for r in c.execute(
+            "SELECT challenge, discord_id FROM challenge_done WHERE week = ?", (week,)
+        )}
+        for cid in week_challenges(week):
+            text, goal, reward, measure = CHALLENGES[cid]
+            rows = []
+            for m in all_members():
+                progress = measure(c, m["account_id"], since, until)
+                rows.append({
+                    "discord_id": m["discord_id"], "progress": progress, "done": progress >= goal,
+                    "claimed": (cid, m["discord_id"]) in claimed,
+                })
+            rows.sort(key=lambda r: -r["progress"])
+            out.append({"challenge": cid, "text": text, "goal": goal, "reward": reward, "members": rows})
+    return out
+
+
+def award_challenges(week: str, since: int, until: int) -> list[dict]:
+    """Belönar nyss klarade utmaningar (en gång per vecka, utmaning och medlem). Returnerar nya."""
+    awarded = []
+    now = int(time.time())
+    for ch in challenge_progress(week, since, until):
+        for m in ch["members"]:
+            if not m["done"] or m["claimed"]:
+                continue
+            with db.connect() as c:
+                new = c.execute(
+                    "INSERT OR IGNORE INTO challenge_done (week, challenge, discord_id, done_at) VALUES (?, ?, ?, ?)",
+                    (week, ch["challenge"], m["discord_id"], now),
+                ).rowcount
+            if new:
+                credit(m["discord_id"], ch["reward"])
+                awarded.append({"discord_id": m["discord_id"], "text": ch["text"], "reward": ch["reward"]})
+    return awarded
+
+
+# --- prestationsroller ---------------------------------------------------------------
+
+ACHIEVEMENT_ROLES = ["Veckans MVP", "Gravgrävare", "Obesegrad", "Förlustombud"]
+UNBEATEN_STREAK = 5   # vinster i rad under veckan för Obesegrad
+LOSS_ROLE_STREAK = 3  # förluster i rad under veckan för Förlustombud
+
+
+def achievement_winners(since: int) -> dict[str, int | None]:
+    """{rollnamn: discord_id eller None} för perioden."""
+    winners: dict[str, int | None] = dict.fromkeys(ACHIEVEMENT_ROLES)
+    mvp = leaderboard(since, "kd", "högst", limit=1)
+    winners["Veckans MVP"] = mvp[0]["discord_id"] if mvp else None
+    graves = gravediggers(since, limit=1)
+    winners["Gravgrävare"] = graves[0]["discord_id"] if graves else None
+    runs = all_streaks(since)
+    best = max(runs, key=lambda r: r["longest_win"], default=None)
+    if best and best["longest_win"] >= UNBEATEN_STREAK:
+        winners["Obesegrad"] = best["discord_id"]
+    worst = max(runs, key=lambda r: r["longest_loss"], default=None)
+    if worst and worst["longest_loss"] >= LOSS_ROLE_STREAK:
+        winners["Förlustombud"] = worst["discord_id"]
+    return winners
+
+
+def role_holders(role: str) -> list[int]:
+    with db.connect() as c:
+        return [r["discord_id"] for r in c.execute("SELECT discord_id FROM role_holders WHERE role = ?", (role,))]
+
+
+def set_role_holder(role: str, discord_id: int | None) -> None:
+    with db.connect() as c:
+        c.execute("DELETE FROM role_holders WHERE role = ?", (role,))
+        if discord_id:
+            c.execute("INSERT INTO role_holders (role, discord_id) VALUES (?, ?)", (role, discord_id))
+
+
+# --- live: matchflöde och rankförändringar -----------------------------------
+
+FEED_MAX_AGE = 3 * 3600  # äldre matcher postas inte (skyddar mot flod vid första start och nya medlemmar)
+
+
+def unposted_matches(max_age: int = FEED_MAX_AGE) -> list[dict]:
+    """Avslutade matcher med medlemmar som inte postats, äldst först. En rad per (match, lag).
+
+    [{match_id, team, start_time, duration_s, won, match_mode, players: [{discord_id, account_id, hero_id, ...}]}]
+    """
+    cutoff = int(time.time()) - max_age
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT m.*, mem.discord_id FROM matches m JOIN members mem ON mem.account_id = m.account_id "
+            "LEFT JOIN match_feed f ON f.match_id = m.match_id AND f.team = m.team "
+            "WHERE m.team IS NOT NULL AND m.start_time + m.duration_s >= ? AND f.match_id IS NULL "
+            "ORDER BY m.start_time, m.match_id",
+            (cutoff,),
+        ).fetchall()
+    groups: dict[tuple, dict] = {}
+    for r in rows:
+        g = groups.setdefault((r["match_id"], r["team"]), {
+            "match_id": r["match_id"], "team": r["team"], "start_time": r["start_time"],
+            "duration_s": r["duration_s"], "won": r["won"], "match_mode": r["match_mode"], "players": [],
+        })
+        g["players"].append({
+            k: r[k] for k in ("discord_id", "account_id", "hero_id", "kills", "deaths", "assists", "net_worth")
+        })
+    return list(groups.values())
+
+
+def mark_match_posted(match_id: int, team: int) -> None:
+    with db.connect() as c:
+        c.execute(
+            "INSERT OR IGNORE INTO match_feed (match_id, team, posted_at) VALUES (?, ?, ?)",
+            (match_id, team, int(time.time())),
+        )
+
+
+def rank_changes() -> list[dict]:
+    """Medlemmar vars badge skiljer sig från den senast annonserade: [{discord_id, account_id, old, new}].
+
+    Första gången en medlem syns sätts baslinjen tyst (ingen annons), så att en omstart inte annonserar alla.
+    """
+    with db.connect() as c:
+        c.execute("UPDATE ranks SET announced_badge = badge WHERE announced_badge IS NULL")
+        rows = c.execute(
+            "SELECT mem.discord_id, r.account_id, r.announced_badge AS old, r.badge AS new "
+            "FROM ranks r JOIN members mem ON mem.account_id = r.account_id WHERE r.badge != r.announced_badge"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def mark_rank_announced(account_id: int, badge: int) -> None:
+    with db.connect() as c:
+        c.execute("UPDATE ranks SET announced_badge = ? WHERE account_id = ?", (badge, account_id))
+
+
+def last_played() -> list[dict]:
+    """Senaste avslutade match per medlem: [{discord_id, ended_at, hero_id, won}], senast först."""
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT mem.discord_id, m.start_time + m.duration_s AS ended_at, m.hero_id, m.won "
+            "FROM members mem JOIN matches m ON m.account_id = mem.account_id "
+            "WHERE m.start_time = (SELECT MAX(start_time) FROM matches WHERE account_id = mem.account_id) "
+            "ORDER BY ended_at DESC"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def last_match(account_id: int) -> dict | None:
+    with db.connect() as c:
+        row = c.execute(
+            "SELECT * FROM matches WHERE account_id = ? ORDER BY start_time DESC LIMIT 1", (account_id,)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+# --- patchnoter --------------------------------------------------------------
+
+async def refresh_patches(api) -> list[str]:
+    """Sparar patcharna. Returnerar länkar till opublicerade patchar, äldst först.
+
+    Första gången (tom tabell) markeras allt utom den nyaste som publicerat, så att kanalen
+    inte översvämmas av ett års patchhistorik.
+    """
+    patches = await api.patches()
+    if not patches:
+        return []
+    with db.connect() as c:
+        first_run = c.execute("SELECT COUNT(*) FROM patches").fetchone()[0] == 0
+        c.executemany(
+            "INSERT INTO patches (link, title, published, body, posted) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(link) DO UPDATE SET title = excluded.title, body = excluded.body",
+            [(p["link"], p["title"], p["published"], p["body"], int(first_run and i > 0)) for i, p in enumerate(patches)],
+        )
+        rows = c.execute("SELECT link FROM patches WHERE posted = 0 ORDER BY published").fetchall()
+    return [r["link"] for r in rows]
+
+
+def get_patch(link: str | None = None) -> dict | None:
+    """En patch via länk, eller den nyaste om länk saknas."""
+    with db.connect() as c:
+        if link:
+            row = c.execute("SELECT * FROM patches WHERE link = ?", (link,)).fetchone()
+        else:
+            row = c.execute("SELECT * FROM patches ORDER BY published DESC LIMIT 1").fetchone()
+    return dict(row) if row else None
+
+
+def search_patches(text: str = "", limit: int = 25) -> list[dict]:
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT link, title, published FROM patches WHERE title LIKE ? ORDER BY published DESC LIMIT ?",
+            (f"%{text}%", limit),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def mark_patch_posted(link: str, thread_id: int | None) -> None:
+    with db.connect() as c:
+        c.execute("UPDATE patches SET posted = 1, thread_id = ? WHERE link = ?", (thread_id, link))
+
+
+# --- profilinlägg i Discord ---------------------------------------------------
+
+def get_profile_post(discord_id: int) -> dict | None:
+    with db.connect() as c:
+        row = c.execute("SELECT thread_id, state FROM profiles WHERE discord_id = ?", (discord_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def set_profile_post(discord_id: int, thread_id: int | None, state: str) -> None:
+    with db.connect() as c:
+        c.execute(
+            "INSERT INTO profiles (discord_id, thread_id, state) VALUES (?, ?, ?) "
+            "ON CONFLICT(discord_id) DO UPDATE SET "
+            "thread_id = COALESCE(excluded.thread_id, profiles.thread_id), state = excluded.state",
+            (discord_id, thread_id, state),
+        )
+
+
+# --- hemsidan ------------------------------------------------------------------
+# Allt här filtrerar på members.public_stats = 1 i SQL. Offentligt är standard, men den som valt privat med
+# /synlighet får aldrig synas. Hemsidan får inte anropa något annat i modulen som listar medlemmar
+# (all_members, leaderboard, stacks ...), eftersom de inte tar hänsyn till valet.
+
+HERO_CATALOG_MAX_AGE = 24 * 3600
+
+
+async def refresh_heroes(api, force: bool = False) -> None:
+    """Sparar hjältekatalogen (namn, bild, färg) högst en gång per dygn. Best effort."""
+    fetched = get_meta("heroes_fetched_at")
+    if not force and fetched and int(time.time()) - int(fetched) < HERO_CATALOG_MAX_AGE:
+        return
+    try:
+        heroes = await api.hero_catalog()
+    except Exception:
+        log.exception("Hjältekatalogen misslyckades")
+        return
+    if not heroes:
+        return
+    with db.connect() as c:
+        c.executemany(
+            "INSERT INTO heroes (hero_id, name, image, color) VALUES (:hero_id, :name, :image, :color) "
+            "ON CONFLICT(hero_id) DO UPDATE SET name = excluded.name, image = excluded.image, color = excluded.color",
+            heroes,
+        )
+    set_meta("heroes_fetched_at", str(int(time.time())))
+
+
+async def refresh_items(api, force: bool = False) -> None:
+    """Sparar item-katalogen högst en gång per dygn. Best effort."""
+    fetched = get_meta("items_fetched_at")
+    if not force and fetched and int(time.time()) - int(fetched) < HERO_CATALOG_MAX_AGE:
+        return
+    try:
+        items = await api.item_catalog()
+    except Exception:
+        log.exception("Item-katalogen misslyckades")
+        return
+    if not items:
+        return
+    with db.connect() as c:
+        c.executemany(
+            "INSERT INTO items (item_id, name, tier, slot, cost, image) VALUES (:item_id, :name, :tier, :slot, :cost, :image) "
+            "ON CONFLICT(item_id) DO UPDATE SET name = excluded.name, tier = excluded.tier, slot = excluded.slot, "
+            "cost = excluded.cost, image = excluded.image",
+            items,
+        )
+    set_meta("items_fetched_at", str(int(time.time())))
+
+
+def item_catalog() -> dict[int, dict]:
+    """{item_id: {name, tier, slot, cost, image}} ur databasen."""
+    with db.connect() as c:
+        return {r["item_id"]: dict(r) for r in c.execute("SELECT * FROM items")}
+
+
+def hero_catalog() -> dict[int, dict]:
+    """{hero_id: {name, image, color}} ur databasen."""
+    with db.connect() as c:
+        return {r["hero_id"]: dict(r) for r in c.execute("SELECT hero_id, name, image, color FROM heroes")}
+
+
+def set_display_name(discord_id: int, name: str) -> None:
+    with db.connect() as c:
+        c.execute(
+            "UPDATE members SET display_name = ? WHERE discord_id = ? AND display_name IS NOT ?",
+            (name[:64], discord_id, name[:64]),
+        )
+
+
+def site_members(since: int = 0) -> list[dict]:
+    """Offentliga medlemmar med summerad statistik för perioden, flest matcher först.
+
+    [{account_id, name, badge, games, wins, kills, deaths, assists, last_played}]
+    """
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT mem.account_id, mem.display_name AS name, r.badge, COUNT(m.match_id) AS games, "
+            "COALESCE(SUM(m.won), 0) AS wins, COALESCE(SUM(m.kills), 0) AS kills, "
+            "COALESCE(SUM(m.deaths), 0) AS deaths, COALESCE(SUM(m.assists), 0) AS assists, "
+            "MAX(m.start_time + m.duration_s) AS last_played "
+            "FROM members mem LEFT JOIN ranks r ON r.account_id = mem.account_id "
+            "LEFT JOIN matches m ON m.account_id = mem.account_id AND m.start_time >= ? "
+            "WHERE mem.public_stats = 1 GROUP BY mem.account_id ORDER BY games DESC, wins DESC",
+            (since,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def site_member(account_id: int) -> dict | None:
+    """En offentlig medlems akt, eller None om medlemmen inte finns eller valt privat."""
+    with db.connect() as c:
+        row = c.execute(
+            "SELECT account_id, display_name AS name, linked_at FROM members WHERE account_id = ? AND public_stats = 1",
+            (account_id,),
+        ).fetchone()
+        if not row:
+            return None
+        recent = c.execute(
+            "SELECT match_id, start_time, duration_s, hero_id, kills, deaths, assists, won, net_worth, match_mode "
+            "FROM matches WHERE account_id = ? ORDER BY start_time DESC LIMIT 20",
+            (account_id,),
+        ).fetchall()
+        partners = c.execute(  # bara lagkamrater som också är offentliga
+            "SELECT mem.account_id, mem.display_name AS name, COUNT(*) AS games, SUM(me.won) AS wins "
+            "FROM matches me JOIN matches o ON o.match_id = me.match_id AND o.team = me.team "
+            "AND o.account_id != me.account_id "
+            "JOIN members mem ON mem.account_id = o.account_id AND mem.public_stats = 1 "
+            "WHERE me.account_id = ? AND me.team IS NOT NULL GROUP BY o.account_id ORDER BY games DESC",
+            (account_id,),
+        ).fetchall()
+    p = profile(account_id)
+    return {
+        **dict(row), "badge": p["badge"], "total": p["total"], "week": totals(account_id, since_ts("vecka")),
+        "streaks": streaks(account_id), "heroes": member_heroes(account_id),
+        "recent": [dict(r) for r in recent], "partners": [dict(r) for r in partners],
+    }
+
+
+def site_match(match_id: int) -> dict | None:
+    """Vad hemsidan vet om en match utan API:et, eller None om ingen offentlig medlem spelade den.
+
+    Kravet på en offentlig medlem gör att matchsidan inte kan användas för att slå upp godtyckliga matcher.
+    {match_id, start_time, duration_s, match_mode, public: {account_id: {name, team, won, ...}}, cached: dict | None}
+    """
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT m.*, mem.display_name AS name FROM matches m JOIN members mem ON mem.account_id = m.account_id "
+            "WHERE m.match_id = ? AND mem.public_stats = 1",
+            (match_id,),
+        ).fetchall()
+        if not rows:
+            return None
+        cached = c.execute("SELECT data FROM match_cache WHERE match_id = ?", (match_id,)).fetchone()
+    first = rows[0]
+    return {
+        "match_id": match_id, "start_time": first["start_time"], "duration_s": first["duration_s"],
+        "match_mode": first["match_mode"],
+        "public": {r["account_id"]: dict(r) for r in rows},
+        "cached": json.loads(cached["data"]) if cached else None,
+    }
+
+
+def cache_match(match_id: int, data: dict) -> None:
+    with db.connect() as c:
+        c.execute(
+            "INSERT OR REPLACE INTO match_cache (match_id, data, fetched_at) VALUES (?, ?, ?)",
+            (match_id, json.dumps(data, separators=(",", ":")), int(time.time())),
+        )

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Match {{ info.match_id }}{% endblock %}
+{% block content %}
+<section class="intro">
+  <h1>Match {{ info.match_id }}</h1>
+  {% if problem == "error" %}
+    <p class="lede">Deadlock API svarade inte när protokollet skulle hämtas. Ladda om sidan om en stund.</p>
+  {% else %}
+    <p class="lede">Matchen är inte analyserad än. API:et får matcher först när någon skickar in dem, vilket kan ta
+      från några minuter till ett dygn. Kom tillbaka senare, eller kör <code>/matchdata</code> i Discord för att se hur
+      det går att påskynda.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <header class="panel__head">
+    <h2>Det förbundet redan vet</h2>
+    <p class="muted">Ur matchhistoriken, för medlemmar med offentlig akt.</p>
+  </header>
+  <ul class="partners">
+    {% for acc, r in info.public.items() %}
+      <li>
+        <a href="{{ url_for('member', account_id=acc) }}">{{ member_name(r) }}</a>
+        <span>{{ hero(r.hero_id).name }}</span>
+        <span>{{ r.kills }}/{{ r.deaths }}/{{ r.assists }}</span>
+        <span class="muted">{{ 'vinst' if r.won else 'förlust' }}</span>
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

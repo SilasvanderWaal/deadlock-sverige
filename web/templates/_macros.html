@@ -1,0 +1,27 @@
+{% macro rank(badge, size=28) -%}
+  {%- set img = rank_image(badge) -%}
+  <span class="rank">
+    {%- if img %}<img src="{{ img }}" alt="" width="{{ size }}" height="{{ size }}" loading="lazy">{% else %}<span class="rank__none" style="width:{{ size }}px;height:{{ size }}px" aria-hidden="true"></span>{% endif -%}
+    <span class="rank__label">{{ rank_label(badge) }}</span>
+  </span>
+{%- endmacro %}
+
+{% macro hero_chip(hero_id, show_name=true) -%}
+  {%- set h = hero(hero_id) -%}
+  <span class="hero"{% if h.color %} style="--hero: {{ h.color }}"{% endif %}>
+    {%- if h.image %}<img class="hero__img" src="{{ h.image }}" alt="" width="32" height="32">{% else %}<span class="hero__img hero__img--none" aria-hidden="true"></span>{% endif -%}
+    {%- if show_name %}<span class="hero__name">{{ h.name }}</span>{% endif -%}
+  </span>
+{%- endmacro %}
+
+{% macro rate(value, rated, suffix="") -%}
+  {%- if value is none -%}<span class="muted">–</span>
+  {%- elif not rated -%}<span class="muted" title="Kräver minst {{ min_games }} matcher">({{ value }}{{ suffix }})</span>
+  {%- else -%}{{ value }}{{ suffix }}{%- endif -%}
+{%- endmacro %}
+
+{% macro winbar(winrate) -%}
+  {%- if winrate is not none -%}
+  <span class="winbar" role="img" aria-label="{{ winrate }} procent vinster"><span style="width: {{ winrate }}%"></span></span>
+  {%- endif -%}
+{%- endmacro %}

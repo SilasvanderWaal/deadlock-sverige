@@ -1,0 +1,32 @@
+# Drift i LXC:n: färdiga avbilder från GitHub Container Registry i stället för lokal build.
+# Används av deploy/update.sh:  docker compose -f compose.prod.yml up -d
+# FORBUND_IMAGE sätts i .env, t.ex. ghcr.io/ditt-konto/deadlock-sverige. FORBUND_TAG pinnar en version vid
+# behov (en commit-sha som "3f2a9c1"); standard är senaste från main.
+services:
+  bot:
+    image: ${FORBUND_IMAGE:?Sätt FORBUND_IMAGE i .env}:${FORBUND_TAG:-latest}
+    container_name: deadlock-sverige-bot
+    env_file: .env
+    environment:
+      DB_PATH: /app/data/forbund.db
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+    logging:
+      options: { max-size: "10m", max-file: "3" }
+
+  web:
+    image: ${FORBUND_IMAGE:?Sätt FORBUND_IMAGE i .env}:${FORBUND_TAG:-latest}
+    container_name: deadlock-sverige-web
+    # Ingen env_file: hemsidan behöver varken Discord-token eller API-nyckel.
+    environment:
+      DB_PATH: /app/data/forbund.db
+    command: ["gunicorn", "-b", "0.0.0.0:8000", "-w", "2", "--access-logfile", "-", "web.app:app"]
+    volumes:
+      - ./data:/app/data
+    # Nåbar på LXC:ns IP i hemnätverket. Publicera utåt via omvänd proxy eller tunnel, se deploy/README.md.
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    logging:
+      options: { max-size: "10m", max-file: "3" }

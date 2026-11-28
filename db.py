@@ -1,0 +1,184 @@
+"""SQLite-lager. Delas med Flask-hemsidan senare (samma fil, samma schema)."""
+import os
+import sqlite3
+from contextlib import contextmanager
+
+from config import settings
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS members (
+    discord_id   INTEGER PRIMARY KEY,
+    account_id   INTEGER NOT NULL UNIQUE,
+    public_stats INTEGER NOT NULL DEFAULT 1,  -- syns på hemsidan; offentligt som standard (ägarens beslut 2026-11-28)
+    visibility_set_at INTEGER,               -- när medlemmen själv valde med /synlighet; NULL = standardvalet
+    linked_at    INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS matches (
+    match_id   INTEGER NOT NULL,
+    account_id INTEGER NOT NULL,
+    start_time INTEGER NOT NULL,
+    hero_id    INTEGER,
+    team       INTEGER,   -- player_team; NULL för rader hämtade innan kolumnen fanns
+    match_mode INTEGER,   -- 1 Unranked, 4 Ranked
+    kills     INTEGER NOT NULL DEFAULT 0,
+    deaths     INTEGER NOT NULL DEFAULT 0,
+    assists    INTEGER NOT NULL DEFAULT 0,
+    won        INTEGER NOT NULL DEFAULT 0,
+    duration_s INTEGER NOT NULL DEFAULT 0,
+    net_worth  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (match_id, account_id)
+);
+CREATE INDEX IF NOT EXISTS idx_matches_time ON matches (start_time);
+CREATE TABLE IF NOT EXISTS hero_totals (
+    account_id INTEGER NOT NULL,
+    hero_id    INTEGER NOT NULL,
+    games      INTEGER NOT NULL,
+    wins       INTEGER NOT NULL,
+    kills      INTEGER NOT NULL DEFAULT 0,
+    deaths     INTEGER NOT NULL DEFAULT 0,
+    assists    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, hero_id)
+);
+CREATE TABLE IF NOT EXISTS profiles (
+    discord_id INTEGER PRIMARY KEY,
+    thread_id  INTEGER,   -- medlemmens forumpost (om PROFILE_FORUM_ID är satt)
+    state      TEXT       -- senast synkade rank + mains, för att slippa onödiga uppdateringar
+);
+CREATE TABLE IF NOT EXISTS patches (
+    link      TEXT PRIMARY KEY,   -- Steam-nyhetens länk, unik per patch
+    title     TEXT NOT NULL,
+    published INTEGER NOT NULL,
+    body      TEXT NOT NULL,      -- Discord-markdown
+    posted    INTEGER NOT NULL DEFAULT 0,  -- 1 = publicerad i PATCH_CHANNEL_ID (eller medvetet hoppad över)
+    thread_id INTEGER,            -- tråden med fullständiga noter, om den finns
+    impact_posted INTEGER         -- 1 = patchpåverkan publicerad
+);
+CREATE TABLE IF NOT EXISTS mates (
+    account_id INTEGER NOT NULL,  -- medlemmen
+    mate_id    INTEGER NOT NULL,  -- lagkamraten (medlem eller inte)
+    games      INTEGER NOT NULL,
+    wins       INTEGER NOT NULL,
+    PRIMARY KEY (account_id, mate_id)
+);
+CREATE TABLE IF NOT EXISTS steam_names (
+    account_id INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ranks (
+    account_id      INTEGER PRIMARY KEY,
+    badge           INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    announced_badge INTEGER   -- senast annonserade badge; NULL = ingen baslinje än (annonseras inte)
+);
+CREATE TABLE IF NOT EXISTS scoreboard (
+    period     TEXT NOT NULL,      -- 'vecka', 'månad', 'totalt'
+    metric     TEXT NOT NULL,      -- API:ets sort_by, t.ex. avg_player_damage_per_match
+    account_id INTEGER NOT NULL,
+    value      REAL NOT NULL,
+    matches    INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (period, metric, account_id)
+);
+CREATE TABLE IF NOT EXISTS rank_history (
+    account_id INTEGER NOT NULL,
+    badge      INTEGER NOT NULL,
+    changed_at INTEGER NOT NULL,  -- när boten först såg denna badge (inte exakt när den ändrades i spelet)
+    PRIMARY KEY (account_id, changed_at)
+);
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,       -- t.ex. senaste veckorapportens ISO-vecka
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS wallets (
+    discord_id INTEGER PRIMARY KEY,
+    balance    INTEGER NOT NULL      -- förbundskronor
+);
+CREATE TABLE IF NOT EXISTS bets (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    bettor_id    INTEGER NOT NULL,   -- discord_id
+    target_id    INTEGER NOT NULL,   -- discord_id för medlemmen vars nästa match avgör
+    outcome      INTEGER NOT NULL,   -- 1 vinst, 0 förlust
+    stake        INTEGER NOT NULL,
+    odds         REAL NOT NULL,
+    placed_at    INTEGER NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'open',  -- open, won, lost, refunded
+    match_id     INTEGER,
+    settled_at   INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_bets_status ON bets (status);
+CREATE TABLE IF NOT EXISTS challenge_done (
+    week       TEXT NOT NULL,        -- ISO-vecka, t.ex. 2026-W49
+    challenge  TEXT NOT NULL,
+    discord_id INTEGER NOT NULL,
+    done_at    INTEGER NOT NULL,
+    PRIMARY KEY (week, challenge, discord_id)
+);
+CREATE TABLE IF NOT EXISTS role_holders (
+    role       TEXT NOT NULL,        -- prestationsrollens namn
+    discord_id INTEGER NOT NULL,     -- sparas eftersom boten saknar medlems-intent och inte kan lista rollinnehavare
+    PRIMARY KEY (role, discord_id)
+);
+CREATE TABLE IF NOT EXISTS heroes (
+    hero_id INTEGER PRIMARY KEY,  -- hjältekatalog ur /v1/assets/heroes, så att hemsidan klarar sig utan API:et
+    name    TEXT NOT NULL,
+    image   TEXT,                 -- liten porträttbild (publik URL)
+    color   TEXT                  -- hjältens färg, #RRGGBB
+);
+CREATE TABLE IF NOT EXISTS items (
+    item_id INTEGER PRIMARY KEY,  -- shop-items ur /v1/assets/items, för matchsidans byggen
+    name    TEXT NOT NULL,
+    tier    INTEGER,
+    slot    TEXT,                 -- weapon, vitality, spirit
+    cost    INTEGER,
+    image   TEXT
+);
+CREATE TABLE IF NOT EXISTS match_cache (
+    match_id   INTEGER PRIMARY KEY,  -- hemsidans matchsida: avslutade matcher ändras inte, så de hämtas en gång
+    data       TEXT NOT NULL,        -- JSON från DeadlockAPI.match_inspect
+    fetched_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS match_feed (
+    match_id  INTEGER NOT NULL,
+    team      INTEGER NOT NULL,
+    posted_at INTEGER NOT NULL,   -- ett inlägg per (match, lag): medlemmar kan ha spelat mot varandra
+    PRIMARY KEY (match_id, team)
+);
+"""
+
+
+@contextmanager
+def connect():
+    os.makedirs(os.path.dirname(settings.db_path) or ".", exist_ok=True)
+    conn = sqlite3.connect(settings.db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def init() -> None:
+    with connect() as conn:
+        conn.executescript(SCHEMA)
+        # Migreringar för databaser skapade före en kolumn fanns.
+        for table, column, kind in (
+            ("matches", "team", "INTEGER"), ("matches", "match_mode", "INTEGER"),
+            ("ranks", "announced_badge", "INTEGER"), ("patches", "impact_posted", "INTEGER"),
+            ("members", "display_name", "TEXT"), ("members", "visibility_set_at", "INTEGER"),  # serverns visningsnamn, sparas vid profilsynk (för hemsidan)
+        ):
+            columns = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if column not in columns:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        # Engångsmigrering 2026-11-28: offentligt blev standard (ägarens beslut). Medlemmar som länkade när privat var
+        # standard görs offentliga en gång; den som därefter väljer privat med /synlighet får behålla det.
+        if not conn.execute("SELECT 1 FROM meta WHERE key = 'visibility_default_public'").fetchone():
+            conn.execute("UPDATE members SET public_stats = 1 WHERE visibility_set_at IS NULL")
+            conn.execute("INSERT INTO meta (key, value) VALUES ('visibility_default_public', '1')")
+        # Rankhistorikens baslinje: ranker som fanns innan historiken infördes.
+        conn.execute(
+            "INSERT OR IGNORE INTO rank_history (account_id, badge, changed_at) "
+            "SELECT account_id, badge, updated_at FROM ranks "
+            "WHERE account_id NOT IN (SELECT account_id FROM rank_history)"
+        )

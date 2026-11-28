@@ -1,0 +1,7 @@
+# Hemligheter och data hör inte hemma i avbilden: .env läses via env_file, databasen via volymen.
+.env
+data/
+.venv/
+__pycache__/
+**/__pycache__/
+*.pyc

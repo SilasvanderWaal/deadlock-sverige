@@ -1,0 +1,795 @@
+"""Testsvit: falsk API-klient, mockade Discord-objekt och en tillfällig databas. Ingen nätverkstrafik.
+
+Kör: python tests/test_all.py            (alla tester)
+     python tests/test_all.py bet stack  (bara tester vars namn innehåller något av orden)
+
+Den falska klienten ärver DeadlockAPI och byter bara ut `_get`, så att den riktiga parsningen av API-svaren
+(filter, utfallsregler, lagnamn) testas. Svaren är förenklade kopior av riktiga svar från scripts/probe.py.
+"""
+import asyncio
+import atexit
+import inspect
+import os
+import shutil
+import sys
+import tempfile
+import time
+import traceback
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+# Måste sättas före första import av config: inställningarna läses en gång vid import, och .env skriver inte
+# över variabler som redan finns. Testerna får aldrig röra den riktiga databasen.
+TMP = tempfile.mkdtemp(prefix="forbund-test-")
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)
+os.environ["DB_PATH"] = os.path.join(TMP, "test.db")
+for var in ("MATCH_CHANNEL_ID", "REPORT_CHANNEL_ID", "PATCH_CHANNEL_ID", "PROFILE_FORUM_ID", "GUILD_ID"):
+    os.environ[var] = ""
+
+import db  # noqa: E402
+import deadlock_api  # noqa: E402
+import stats  # noqa: E402
+from config import settings  # noqa: E402
+
+assert settings.db_path.startswith(TMP), "testerna pekar på fel databas"
+
+NOW = int(time.time())
+HOUR = 3600
+
+# Discord-id och konto-id för testmedlemmar
+ALVA, BO, CLEO, DAN = 1001, 1002, 1003, 1004
+ACC = {ALVA: 501, BO: 502, CLEO: 503, DAN: 504}
+
+
+# --- hjälpmedel --------------------------------------------------------------
+
+class FakeAPI(deadlock_api.DeadlockAPI):
+    """Riktig parsning, falska svar. `responses` är {sökväg: svar eller funktion(params) -> svar}."""
+
+    def __init__(self, responses: dict | None = None):
+        super().__init__()
+        self.responses = responses or {}
+        self.calls: list[tuple[str, dict | None]] = []
+
+    async def _get(self, path, params=None, attempts=4, max_wait=60):
+        self.calls.append((path, params))
+        if path not in self.responses:
+            raise AssertionError(f"oväntat API-anrop: {path}")
+        r = self.responses[path]
+        return r(params) if callable(r) else r
+
+
+def reset_db():
+    if os.path.exists(settings.db_path):
+        os.remove(settings.db_path)
+    db.init()
+
+
+def add_members(*discord_ids):
+    for d in discord_ids:
+        stats.link(d, ACC[d])
+
+
+def add_match(discord_id, match_id, *, team=0, won=1, start=None, duration=1800, hero=1, kills=5, deaths=3,
+              assists=7, net_worth=30000, mode=1):
+    """Lägger en rad i matches direkt (för tester som inte gäller API-parsningen)."""
+    with db.connect() as c:
+        c.execute(
+            "INSERT OR REPLACE INTO matches (match_id, account_id, start_time, hero_id, team, match_mode, kills, "
+            "deaths, assists, won, duration_s, net_worth) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (match_id, ACC[discord_id], start if start is not None else NOW - HOUR, hero, team, mode, kills,
+             deaths, assists, won, duration, net_worth),
+        )
+
+
+def history_row(match_id, *, outcome=1, team=0, result=None, game_mode=1, match_mode=1, start=None, hero=1):
+    """En rad som /v1/players/{id}/match-history ger den."""
+    return {
+        "match_id": match_id, "start_time": start or NOW - HOUR, "hero_id": hero, "player_team": team,
+        "match_result": team if result is None else result, "player_match_outcome": outcome,
+        "game_mode": game_mode, "match_mode": match_mode, "player_kills": 4, "player_deaths": 2,
+        "player_assists": 9, "match_duration_s": 1900, "net_worth": 25000,
+    }
+
+
+def bulk_player(discord_id, team, **kw):
+    """En spelare som /v1/matches/metadata (bulk) ger den: lag som namn, statistik under final_stats."""
+    return {
+        "account_id": ACC[discord_id], "team": f"Team{team}", "hero_id": kw.get("hero", 2),
+        "kills": kw.get("kills", 6), "deaths": kw.get("deaths", 4), "assists": kw.get("assists", 8),
+        "net_worth": 31000, "last_hits": 120, "denies": 10, "player_level": 30,
+        "final_stats": {"player_damage": kw.get("damage", 20000), "player_damage_taken": 15000,
+                        "player_healing": 500, "teammate_healing": 0, "shots_hit": 300, "shots_missed": 700},
+    }
+
+
+def interaction(user_id):
+    i = MagicMock()
+    i.user.id = user_id
+    i.user.mention = f"<@{user_id}>"
+    i.response.send_message = AsyncMock()
+    i.response.defer = AsyncMock()
+    i.followup.send = AsyncMock()
+    return i
+
+
+def sent_text(mock) -> str:
+    call = mock.call_args
+    return call.args[0] if call.args else call.kwargs.get("content", "")
+
+
+# --- parsning och grunddata ---------------------------------------------------
+
+def test_parse_account_id():
+    assert stats.parse_account_id("1125305672") == 1125305672
+    assert stats.parse_account_id(" 76561199085571400 ") == 76561199085571400 - 76561197960265728
+    assert stats.parse_account_id("https://steamcommunity.com/profiles/76561199085571400/") == 1125305672
+    assert stats.parse_account_id("https://steamcommunity.com/id/vanity") is None
+    assert stats.parse_account_id("0") is None
+    assert stats.parse_account_id("abc") is None
+
+
+def test_rank_label_and_image():
+    assert stats.rank_label(0) == "Orankad"
+    assert stats.rank_label(None) == "Orankad"
+    assert stats.rank_label(11) == "Initiate 1"
+    assert stats.rank_label(36) == "Acolyte 6"
+    assert stats.rank_label(116) == "Eternus 6"
+    assert stats.rank_label(999) == "Okänd rank"
+    assert deadlock_api.rank_image_url(0) is None
+    assert deadlock_api.rank_image_url(73).endswith("/ranks/7/3/image")
+    assert deadlock_api.rank_image_url(77) is None  # division 7 finns inte
+
+
+def test_team_names():
+    assert deadlock_api._team("Team1") == 1
+    assert deadlock_api._team(0) == 0
+    assert deadlock_api._team(None) is None
+
+
+async def test_history_filter_and_outcomes():
+    reset_db()
+    add_members(ALVA)
+    rows = [
+        history_row(1, outcome=1),                         # vinst
+        history_row(2, outcome=2),                         # förlust
+        history_row(3, outcome=3),                         # bestraffad = förlust
+        history_row(4, outcome=0, team=1, result=1),       # före fältet fanns: härled, vinst
+        history_row(5, outcome=5, team=0, result=1),       # ej poängsatt: härled, förlust
+        history_row(6, outcome=5, team=0, result=None) | {"match_result": 7},  # okänt resultat: räknas inte
+        history_row(7, game_mode=4),                       # Street Brawl: räknas aldrig
+        history_row(8, match_mode=2),                      # annat matchläge: räknas inte
+    ]
+    path = deadlock_api.HISTORY_PATH.format(account_id=ACC[ALVA])
+    api = FakeAPI({path: rows})
+    assert await stats.refresh_history(api, ACC[ALVA]) == 5
+    with db.connect() as c:
+        won = {r["match_id"]: r["won"] for r in c.execute("SELECT match_id, won FROM matches")}
+    assert won == {1: 1, 2: 0, 3: 0, 4: 1, 5: 0}, won
+
+
+async def test_history_removes_rows_the_filter_rejects():
+    reset_db()
+    add_members(ALVA)
+    add_match(ALVA, 7)  # sparad av en äldre version innan Street Brawl filtrerades
+    path = deadlock_api.HISTORY_PATH.format(account_id=ACC[ALVA])
+    await stats.refresh_history(FakeAPI({path: [history_row(7, game_mode=4), history_row(9)]}), ACC[ALVA])
+    with db.connect() as c:
+        assert [r[0] for r in c.execute("SELECT match_id FROM matches")] == [9]
+
+
+def test_migration_adds_columns_to_old_database():
+    if os.path.exists(settings.db_path):
+        os.remove(settings.db_path)
+    with db.connect() as c:  # matches och ranks som de såg ut innan team, match_mode och announced_badge
+        c.execute("CREATE TABLE matches (match_id INTEGER, account_id INTEGER, start_time INTEGER, hero_id INTEGER, "
+                  "kills INTEGER, deaths INTEGER, assists INTEGER, won INTEGER, duration_s INTEGER, "
+                  "net_worth INTEGER, PRIMARY KEY (match_id, account_id))")
+        c.execute("CREATE TABLE ranks (account_id INTEGER PRIMARY KEY, badge INTEGER, updated_at INTEGER)")
+        c.execute("INSERT INTO ranks VALUES (501, 42, 100)")
+    db.init()
+    db.init()  # ska gå att köra igen
+    with db.connect() as c:
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(matches)")}
+        assert {"team", "match_mode"} <= cols
+        assert "announced_badge" in {r["name"] for r in c.execute("PRAGMA table_info(ranks)")}
+        assert c.execute("SELECT badge FROM rank_history WHERE account_id = 501").fetchone()[0] == 42
+
+
+def test_html_to_markdown():
+    md = deadlock_api.html_to_markdown(
+        "<h3>Hjältar</h3><ul><li><b>Haze</b>: skada minskad</li><li>Kelvin<br>ny förmåga</li></ul><p>Slut</p>"
+    )
+    assert "**Hjältar**" in md
+    assert "- **Haze**: skada minskad" in md
+    assert "Slut" in md
+    assert "\n\n\n" not in md
+    assert deadlock_api.html_to_markdown("") == ""
+
+
+# --- streaks, stackar och duos -----------------------------------------------
+
+def test_runs():
+    r = stats._runs([(1, 1), (2, 1), (3, 0), (4, 0), (5, 0), (6, 1)])
+    assert r["current"] == 1
+    assert r["longest_win"] == 2
+    assert r["longest_loss"] == 3
+    assert (r["loss_from"], r["loss_to"]) == (3, 5)
+    assert stats._runs([])["current"] == 0
+
+
+def test_stacks_ignore_members_on_opposing_teams():
+    reset_db()
+    add_members(ALVA, BO, CLEO)
+    for mid, won in ((10, 1), (11, 1), (12, 0)):  # Alva och Bo i samma lag
+        add_match(ALVA, mid, team=0, won=won, start=NOW - mid * HOUR)
+        add_match(BO, mid, team=0, won=won, start=NOW - mid * HOUR)
+    add_match(CLEO, 10, team=1, won=0, start=NOW - 10 * HOUR)  # Cleo mötte dem: ingen stack
+    s = stats.stacks()
+    assert len(s) == 1
+    assert s[0]["discord_ids"] == (ALVA, BO)
+    assert (s[0]["games"], s[0]["wins"]) == (3, 2)
+    assert s[0]["streak"] == 2  # match 10 och 11 är nyast, båda vinster
+    assert [d["discord_id"] for d in stats.duo_partners(ACC[ALVA])] == [BO]
+    assert stats.duo_partners(ACC[CLEO]) == []
+
+
+# --- matchflödet -------------------------------------------------------------
+
+def live_cog(api):
+    from cogs.live import Live
+    cog = Live.__new__(Live)  # utan __init__: inget bakgrundsjobb startas
+    cog.bot = MagicMock()
+    cog.bot.api = api
+    return cog
+
+
+def feed_api(bulk):
+    return FakeAPI({
+        deadlock_api.METADATA_BULK_PATH: bulk,
+        deadlock_api.HEROES_PATH: [{"id": 1, "name": "Haze"}, {"id": 2, "name": "Kelvin"}],
+    })
+
+
+async def test_feed_includes_stack_members_whose_history_is_late():
+    """Regression 2026-11-28: bara den medlem vars historik kom först kom med i inlägget."""
+    reset_db()
+    add_members(ALVA, BO, CLEO, DAN)
+    add_match(ALVA, 77, team=0, won=1)  # bara Alvas historik har kommit in
+    bulk = [{"match_id": 77, "duration_s": 1800, "match_mode": "Ranked", "players": [
+        bulk_player(ALVA, 0), bulk_player(BO, 0), bulk_player(CLEO, 0),
+        bulk_player(DAN, 1),  # motståndare: hör till ett annat inlägg
+    ]}]
+    channel = MagicMock(send=AsyncMock())
+    await live_cog(feed_api(bulk)).post_matches(channel, list(ACC.values()))
+    assert channel.send.call_count == 1
+    embed = channel.send.call_args.kwargs["embed"]
+    text = " ".join(f.value for f in embed.fields)
+    for d in (ALVA, BO, CLEO):
+        assert f"<@{d}>" in text, f"{d} saknas i inlägget"
+    assert f"<@{DAN}>" not in text
+    assert any(f.name == "Protokollanteckning" for f in embed.fields)
+
+    # Bos historik kommer senare: samma (match, lag) får inte postas igen
+    add_match(BO, 77, team=0, won=1)
+    channel.send.reset_mock()
+    await live_cog(feed_api(bulk)).post_matches(channel, list(ACC.values()))
+    assert channel.send.call_count == 0
+
+
+async def test_feed_waits_for_details_then_posts_basic_numbers():
+    reset_db()
+    add_members(ALVA)
+    add_match(ALVA, 80, start=NOW - 2400, duration=1800)  # slutade för 10 minuter sedan
+    channel = MagicMock(send=AsyncMock())
+    await live_cog(feed_api([])).post_matches(channel, [ACC[ALVA]])
+    assert channel.send.call_count == 0, "ska vänta på detaljstatistik"
+
+    add_match(ALVA, 80, start=NOW - 2 * HOUR, duration=1800)  # slutade för 1,5 timme sedan
+    await live_cog(feed_api([])).post_matches(channel, [ACC[ALVA]])
+    assert channel.send.call_count == 1
+    assert "Detaljstatistik saknades" in channel.send.call_args.kwargs["embed"].footer.text
+
+
+async def test_feed_posts_both_teams_when_members_meet():
+    reset_db()
+    add_members(ALVA, BO)
+    add_match(ALVA, 90, team=0, won=1)
+    add_match(BO, 90, team=1, won=0)
+    bulk = [{"match_id": 90, "duration_s": 1800, "match_mode": "Unranked",
+             "players": [bulk_player(ALVA, 0), bulk_player(BO, 1)]}]
+    channel = MagicMock(send=AsyncMock())
+    await live_cog(feed_api(bulk)).post_matches(channel, [ACC[ALVA], ACC[BO]])
+    titles = sorted(c.kwargs["embed"].title.split(":")[0] for c in channel.send.call_args_list)
+    assert titles == ["Förlust", "Vinst"]
+
+
+def test_feed_skips_old_matches():
+    reset_db()
+    add_members(ALVA)
+    add_match(ALVA, 95, start=NOW - 10 * HOUR)
+    assert stats.unposted_matches() == []
+
+
+def test_rank_changes_baseline_is_silent():
+    reset_db()
+    add_members(ALVA)
+    with db.connect() as c:
+        c.execute("INSERT INTO ranks (account_id, badge, updated_at) VALUES (?, 0, ?)", (ACC[ALVA], NOW))
+    assert stats.rank_changes() == []  # första gången: tyst baslinje
+    with db.connect() as c:
+        c.execute("UPDATE ranks SET badge = 43 WHERE account_id = ?", (ACC[ALVA],))
+    changes = stats.rank_changes()
+    assert [(ch["old"], ch["new"]) for ch in changes] == [(0, 43)]
+    from cogs.live import rank_message
+    assert "Kalibreringen är avslutad" in rank_message(changes[0])
+    stats.mark_rank_announced(ACC[ALVA], 43)
+    assert stats.rank_changes() == []
+
+
+# --- ekonomi -----------------------------------------------------------------
+
+def test_bets_validation_and_debit():
+    reset_db()
+    add_members(ALVA, BO)
+    try:
+        stats.place_bet(ALVA, ALVA, 0, 100)
+        raise AssertionError("vad på egen förlust ska nekas")
+    except stats.BetError:
+        pass
+    bet = stats.place_bet(ALVA, BO, 1, 100, now=NOW)
+    assert bet["balance"] == stats.START_BALANCE - 100
+    assert bet["odds"] == round(stats.HOUSE_MARGIN / 0.5, 2)  # för få matcher: 50/50
+    for args in ((ALVA, BO, 0, 50), (ALVA, 9999, 1, 50), (BO, ALVA, 1, 10**6), (BO, ALVA, 1, 1)):
+        try:
+            stats.place_bet(*args, now=NOW)
+            raise AssertionError(f"ska nekas: {args}")
+        except stats.BetError:
+            pass
+    assert stats.balance(BO) == stats.START_BALANCE  # nekade vad debiteras inte
+
+
+def test_bets_settle_only_on_match_started_after_bet():
+    reset_db()
+    add_members(ALVA, BO)
+    stats.place_bet(ALVA, BO, 1, 100, now=NOW)
+    add_match(BO, 1, won=1, start=NOW - 600)  # pågick redan när vadet lades
+    assert stats.settle_bets(now=NOW + 60) == []
+    add_match(BO, 2, won=1, start=NOW + 300)
+    settled = stats.settle_bets(now=NOW + 3000)
+    assert [(s["status"], s["match"]["match_id"]) for s in settled] == [("won", 2)]
+    assert stats.balance(ALVA) == stats.START_BALANCE - 100 + settled[0]["payout"]
+    assert stats.settle_bets(now=NOW + 4000) == []  # avgörs bara en gång
+
+
+def test_bets_refund_after_expiry_and_loss():
+    reset_db()
+    add_members(ALVA, BO, CLEO)
+    stats.place_bet(ALVA, BO, 1, 200, now=NOW)
+    stats.place_bet(CLEO, ALVA, 1, 100, now=NOW)
+    add_match(ALVA, 3, won=0, start=NOW + 60)
+    result = {s["bettor_id"]: s["status"] for s in stats.settle_bets(now=NOW + stats.BET_EXPIRY)}
+    assert result == {ALVA: "refunded", CLEO: "lost"}
+    assert stats.balance(ALVA) == stats.START_BALANCE
+    assert stats.balance(CLEO) == stats.START_BALANCE - 100
+
+
+def test_challenges_list_every_member():
+    """Regression 2026-11-28: bara de fem med mest framsteg visades."""
+    reset_db()
+    many = {d: 600 + d for d in range(2001, 2009)}  # åtta medlemmar
+    ACC.update(many)
+    try:
+        add_members(*many)
+        from cogs.economy import Economy, week_bounds
+        week, since, until = week_bounds()
+        embed = Economy.challenges_embed(None, week, since, until)
+        assert len(embed.fields) == stats.CHALLENGES_PER_WEEK
+        for field in embed.fields:
+            for d in many:
+                assert f"<@{d}>" in field.value, f"{d} saknas i '{field.name}'"
+            assert len(field.value) <= 1024
+    finally:
+        for d in many:
+            ACC.pop(d)
+
+
+def test_challenges_are_stable_per_week():
+    assert stats.week_challenges("2026-W48") == stats.week_challenges("2026-W48")
+    assert len(set(stats.week_challenges("2026-W48"))) == stats.CHALLENGES_PER_WEEK
+
+
+def test_challenges_paid_once():
+    reset_db()
+    add_members(ALVA)
+    from cogs.economy import week_bounds
+    week, since, until = week_bounds()
+    for i in range(20):
+        add_match(ALVA, 300 + i, won=1, start=since + 60 * i, hero=i % 4, kills=20)
+    first = stats.award_challenges(week, since, until)
+    assert first, "Alva borde ha klarat minst en utmaning"
+    assert stats.award_challenges(week, since, until) == []
+    assert stats.balance(ALVA) == stats.START_BALANCE + sum(a["reward"] for a in first)
+
+
+# --- kommandon med mockad Discord -------------------------------------------
+
+async def test_visibility_command():
+    reset_db()
+    add_members(ALVA)
+    from cogs.members import Members
+    cog = Members.__new__(Members)
+    run = Members.visibility.callback
+
+    i = interaction(ALVA)
+    await run(cog, i, None)
+    assert "**offentlig**" in sent_text(i.response.send_message), "offentligt är standard"
+    assert i.response.send_message.call_args.kwargs["ephemeral"] is True
+
+    await run(cog, interaction(ALVA), "privat")
+    assert stats.public_members() == []
+    i = interaction(ALVA)
+    await run(cog, i, None)
+    assert "sekretessbelagd" in sent_text(i.response.send_message)
+
+    await run(cog, interaction(ALVA), "offentlig")
+    assert [r["discord_id"] for r in stats.public_members()] == [ALVA]
+
+    i = interaction(BO)  # saknar akt
+    await run(cog, i, "offentlig")
+    assert "saknar akt" in sent_text(i.response.send_message)
+    assert stats.get_public(BO) is None
+
+
+def test_new_members_are_public_and_choice_is_recorded():
+    reset_db()
+    add_members(ALVA)
+    assert stats.get_public(ALVA) is True
+    with db.connect() as c:
+        assert c.execute("SELECT visibility_set_at FROM members").fetchone()[0] is None  # standard, inget eget val
+    stats.set_public(ALVA, False)
+    with db.connect() as c:
+        assert c.execute("SELECT visibility_set_at FROM members").fetchone()[0] is not None
+
+
+def test_migration_makes_old_members_public_once():
+    reset_db()
+    add_members(ALVA, BO)
+    with db.connect() as c:  # som före 2026-11-28: privat standard, inget registrerat val
+        c.execute("UPDATE members SET public_stats = 0, visibility_set_at = NULL")
+        c.execute("DELETE FROM meta WHERE key = 'visibility_default_public'")
+    db.init()
+    assert stats.get_public(ALVA) is True and stats.get_public(BO) is True
+    stats.set_public(BO, False)
+    db.init()  # en omstart får inte göra ett eget val ogjort
+    assert stats.get_public(BO) is False
+
+
+def test_relink_keeps_private_choice():
+    reset_db()
+    add_members(ALVA)
+    stats.set_public(ALVA, False)
+    stats.link(ALVA, 777)  # ny länkning får inte göra en privat akt offentlig igen
+    assert stats.get_account(ALVA) == 777
+    assert stats.get_public(ALVA) is False
+
+
+async def test_profile_sync_runs_after_every_new_match():
+    """Fingeravtrycket ska ändras av varje ny match, inte bara när vinstprocenten flyttar en hel procentenhet."""
+    import profile_sync
+    reset_db()
+    add_members(ALVA)
+    for i in range(200):
+        add_match(ALVA, 400 + i, won=i % 2, start=NOW - (300 - i) * HOUR)
+    bot = MagicMock()
+    bot.api = FakeAPI({deadlock_api.HEROES_PATH: [{"id": 1, "name": "Haze"}]})
+    member = MagicMock(id=ALVA, display_name="Alva", roles=[])
+    assert await profile_sync.sync_member(bot, MagicMock(), member), "första gången ska synka"
+    assert await profile_sync.sync_member(bot, MagicMock(), member) == [], "oförändrad: ingen synk"
+    add_match(ALVA, 999, won=0, start=NOW)  # 100/200 och 100/201 avrundas båda till 50 %: gamla jämförelsen missade den
+    assert await profile_sync.sync_member(bot, MagicMock(), member), "ny match ska alltid synka"
+
+
+async def test_feed_loop_syncs_profiles_only_for_members_with_new_matches():
+    import profile_sync
+    from cogs import live
+    reset_db()
+    add_members(ALVA, BO)
+    add_match(BO, 1, start=NOW - 5 * HOUR)
+    api = FakeAPI({
+        deadlock_api.HISTORY_PATH.format(account_id=ACC[ALVA]): [history_row(50, start=NOW - 5 * HOUR)],
+        deadlock_api.HISTORY_PATH.format(account_id=ACC[BO]): [history_row(1, start=NOW - 5 * HOUR)],
+        deadlock_api.RANKS_BATCH_PATH: [{"account_id": ACC[ALVA], "badge": 0}, {"account_id": ACC[BO], "badge": 0}],
+        deadlock_api.METADATA_BULK_PATH: [],
+        deadlock_api.HEROES_PATH: [],
+    })
+    cog = live_cog(api)
+    cog.bot.get_channel.return_value = MagicMock(send=AsyncMock())
+    synced = []
+    real_sync, real_sleep = profile_sync.sync_by_id, live.asyncio.sleep
+    profile_sync.sync_by_id = AsyncMock(side_effect=lambda bot, guild, d: synced.append(d))
+    live.asyncio.sleep = AsyncMock()
+    try:
+        await live.Live.feed_loop.coro(cog)
+        assert synced == [ALVA], synced  # Bo hade inget nytt
+
+        synced.clear()
+        with db.connect() as c:  # Bo kalibrerad: rankändring ska också uppdatera posten
+            c.execute("UPDATE ranks SET badge = 21 WHERE account_id = ?", (ACC[BO],))
+        api.responses[deadlock_api.RANKS_BATCH_PATH] = [{"account_id": ACC[ALVA], "badge": 0},
+                                                        {"account_id": ACC[BO], "badge": 21}]
+        await live.Live.feed_loop.coro(cog)
+        assert synced == [BO], synced
+    finally:
+        profile_sync.sync_by_id, live.asyncio.sleep = real_sync, real_sleep
+
+
+# --- hemsidan ------------------------------------------------------------------
+
+def site_client():
+    from web.app import app
+    app.testing = True
+    return app.test_client()
+
+
+def setup_site():
+    """Alva och Bo är offentliga (standard), Cleo har valt privat. Alla tre har spelat i samma lag."""
+    reset_db()
+    add_members(ALVA, BO, CLEO)
+    for d, name in ((ALVA, "Alva Akt"), (BO, "Bo Byrå"), (CLEO, "Cleo Hemlig")):
+        stats.set_display_name(d, name)
+    stats.set_public(CLEO, False)
+    for d in (ALVA, BO, CLEO):
+        add_match(d, 600, team=0, won=1, hero=1)
+        add_match(d, 601, team=0, won=0, hero=2, start=NOW - 2 * HOUR)
+    with db.connect() as c:
+        c.execute("INSERT INTO heroes (hero_id, name, image, color) VALUES (1, 'Haze', NULL, '#AA3355')")
+
+
+def test_site_hides_members_who_chose_private():
+    setup_site()
+    assert sorted(m["account_id"] for m in stats.site_members()) == [ACC[ALVA], ACC[BO]]
+    assert stats.site_member(ACC[CLEO]) is None
+    assert [p["account_id"] for p in stats.site_member(ACC[ALVA])["partners"]] == [ACC[BO]]
+
+    client = site_client()
+    pages = [client.get(f"/?period={p}") for p in ("vecka", "månad", "totalt", "skräp")]
+    pages.append(client.get(f"/medlem/{ACC[ALVA]}"))
+    for r in pages:
+        assert r.status_code == 200
+        html = r.get_data(as_text=True)
+        assert "Cleo Hemlig" not in html and str(ACC[CLEO]) not in html, "sekretessbelagd medlem syns"
+    assert "Alva Akt" in pages[0].get_data(as_text=True)
+    assert "Bo Byrå" in pages[-1].get_data(as_text=True)  # offentlig lagkamrat
+
+    # Sekretessbelagd och obefintlig akt ger samma svar
+    hidden, missing = client.get(f"/medlem/{ACC[CLEO]}"), client.get("/medlem/123")
+    assert hidden.status_code == missing.status_code == 404
+    assert hidden.get_data() == missing.get_data()
+
+
+def test_site_member_page_content():
+    setup_site()
+    html = site_client().get(f"/medlem/{ACC[ALVA]}").get_data(as_text=True)
+    assert "Haze" in html              # hjälte ur katalogen
+    assert "Hjälte #2" in html         # hjälte som saknas i katalogen
+    assert "Orankad" in html
+    assert "5/3/7" in html             # add_match standard: 5 kills, 3 deaths, 7 assists
+
+
+def test_site_escapes_names():
+    setup_site()
+    stats.set_display_name(ALVA, "<script>alert(1)</script>")
+    html = site_client().get("/").get_data(as_text=True)
+    assert "<script>alert(1)" not in html
+    assert "&lt;script&gt;" in html
+
+
+def test_site_empty_register():
+    reset_db()
+    add_members(ALVA)
+    stats.set_public(ALVA, False)  # den enda medlemmen har valt privat
+    r = site_client().get("/")
+    assert r.status_code == 200
+    assert "Registret är tomt" in r.get_data(as_text=True)
+
+
+async def test_hero_catalog_fetched_once_per_day():
+    reset_db()
+    api = FakeAPI({deadlock_api.HEROES_PATH: [
+        {"id": 1, "name": "Infernus", "images": {"icon_image_small_webp": "https://x/inferno_sm.webp"},
+         "colors": {"style_hex": "#C93C26"}},
+        {"name": "saknar id"},
+    ]})
+    await stats.refresh_heroes(api)
+    await stats.refresh_heroes(api)
+    assert len(api.calls) == 1
+    assert stats.hero_catalog() == {1: {"hero_id": 1, "name": "Infernus", "image": "https://x/inferno_sm.webp",
+                                        "color": "#C93C26"}}
+
+
+async def test_profile_sync_saves_display_name():
+    import profile_sync
+    reset_db()
+    add_members(ALVA)
+    bot = MagicMock()
+    bot.api = FakeAPI({deadlock_api.HEROES_PATH: []})
+    await profile_sync.sync_member(bot, MagicMock(), MagicMock(id=ALVA, display_name="Alva", roles=[]))
+    with db.connect() as c:
+        assert c.execute("SELECT display_name FROM members WHERE discord_id = ?", (ALVA,)).fetchone()[0] == "Alva"
+
+
+def raw_match(match_id=600):
+    """Ett förenklat svar från /v1/matches/metadata med alla tillval: Alva, Bo och Cleo i lag 0 mot tre okända."""
+    def player(slot, team, account_id, hero, kills, deaths, death_log=()):
+        return {
+            "account_id": account_id, "player_slot": slot, "team": f"Team{team}", "hero_id": hero,
+            "kills": kills, "deaths": deaths, "assists": 3, "net_worth": 20000 + slot, "last_hits": 100, "denies": 2,
+            "items": [{"item_id": 900, "game_time_s": 60, "sold_time_s": 0},
+                      {"item_id": 901, "game_time_s": 120, "sold_time_s": 600},
+                      {"item_id": 55, "game_time_s": 30, "sold_time_s": 0}],  # förmåga: inte ett shop-item
+            "death_details": [{"game_time_s": 100, "killer_player_slot": k, "death_duration_s": 20} for k in death_log],
+            "final_stats": {"player_damage": 10000 * slot, "shots_hit": 30, "shots_missed": 70, "level": 30,
+                            "hero_bullets_hit": 20, "hero_bullets_hit_crit": 5, "gold_player": 5000,
+                            "custom_user_stats": {"Bullet Stats##HeroHitRate": 34, "Unspent Gold Minutes": 9000}},
+            "stats": [{"time_stamp_s": 600, "net_worth": 5000 + 1000 * (team == 0), "kills": 1},
+                      {"time_stamp_s": 1800, "net_worth": 20000 + slot, "kills": kills}],
+        }
+    return {
+        "match_id": match_id, "duration_s": 1800, "winning_team": "Team0", "match_mode": "Ranked",
+        "game_mode": "Normal", "average_badge_team0": 0, "average_badge_team1": 0, "banned_hero_ids": [7],
+        "objectives": [{"team": "Team1", "team_objective": "Tier1Lane4", "destroyed_time_s": 700},
+                       {"team": "Team0", "team_objective": "Core", "destroyed_time_s": 0}],  # stod kvar
+        "players": [
+            player(1, 0, ACC[ALVA], 1, 10, 1, death_log=[7]),
+            player(2, 0, ACC[BO], 2, 5, 2),
+            player(3, 0, ACC[CLEO], 3, 4, 3),
+            player(7, 1, 88001, 4, 2, 8, death_log=[1, 1, 2]),
+            player(8, 1, 88002, 5, 1, 6),
+            player(9, 1, 88003, 6, 0, 5),
+        ],
+    }
+
+
+def test_inspect_parsing_and_view():
+    from web import match_view
+    data = deadlock_api._inspect_match(raw_match())
+    assert [o["objective"] for o in data["objectives"]] == ["Tier1Lane4"]  # tid 0 = stod kvar
+    alva = data["players"][0]
+    assert alva["team"] == 0 and alva["custom"]["hero_hit_rate"] == 34 and alva["final"]["level"] == 30
+
+    items = {900: {"name": "Kula", "tier": 1, "slot": "weapon", "cost": 500, "image": None},
+             901: {"name": "Sköld", "tier": 1, "slot": "vitality", "cost": 500, "image": None}}
+    v = match_view.build(data, {ACC[ALVA]: {"name": "Alva"}}, {1: {"name": "Haze", "image": None, "color": None}}, items)
+    alva = v["players"][0]
+    assert [i["name"] for i in alva["build"]] == ["Kula"]            # såld och förmåga utelämnade
+    assert [i["info"]["name"] for i in alva["purchases"]] == ["Kula", "Sköld"]
+    assert alva["accuracy"] == 30 and alva["headshot"] == 25
+    assert alva["unspent"] == 300                                     # 9000 souls-minuter / 30 minuter
+    assert alva["participation"] == round(100 * 13 / 19)              # (10 + 3) / lagets 19 kills
+    assert v["teams"][0]["total"]["objectives"] == 1                  # lag 0 fällde lag 1:s Guardian
+    assert v["objectives"][0]["label"] == "Guardian, lane 1"
+    # Dödsregistret: Alva (slot 1) dödade fiende i slot 7 två gånger, Bo en gång
+    rows = {r["killer"]["slot"]: r["cells"] for r in v["matrices"][0]["rows"]}
+    assert rows[1][0] == 2 and rows[2][0] == 1
+    assert v["verdict"].startswith("Vinst för förbundet")
+    assert v["chart"]["points"][-1]["diff"] == (20001 + 20002 + 20003) - (20007 + 20008 + 20009)
+    # Bara samtyckta får namn
+    assert alva["name"] == "Alva" and v["players"][1]["name"] is None and v["players"][1]["member"] is None
+
+
+def match_site(monkey_responses):
+    """Hemsidan med falsk API-klient. Returnerar (klient, api-anrop)."""
+    import web.app as web_app
+    calls = []
+
+    class Fake(FakeAPI):
+        def __init__(self, *a, **kw):
+            super().__init__(monkey_responses)
+            self.calls = calls
+    original = web_app.DeadlockAPI
+    web_app.DeadlockAPI = Fake
+    return site_client(), calls, lambda: setattr(web_app, "DeadlockAPI", original)
+
+
+def test_match_page_privacy_and_cache():
+    setup_site()  # Alva och Bo offentliga, Cleo inte; alla tre spelade match 600 och 601
+    client, calls, restore = match_site({
+        deadlock_api.METADATA_BULK_PATH: [raw_match()],
+        deadlock_api.ITEMS_PATH: [{"id": 900, "name": "Kula", "item_slot_type": "weapon", "shopable": True}],
+    })
+    try:
+        r = client.get("/match/600")
+        assert r.status_code == 200
+        html = r.get_data(as_text=True)
+        assert "Alva Akt" in html and "Bo Byrå" in html
+        assert "Cleo Hemlig" not in html and str(ACC[CLEO]) not in html, "sekretessbelagd medlem syns"
+        assert "88001" not in html, "okänd spelares konto-ID syns"
+        assert "Vinst för förbundet" in html
+        assert len(calls) == 2  # item-katalog + matchen
+
+        client.get("/match/600")
+        assert len(calls) == 2, "andra besöket ska komma ur cachen"
+
+        # Ingen samtyckt medlem spelade: ingen sida och inget API-anrop
+        add_match(CLEO, 700)
+        assert client.get("/match/700").status_code == 404
+        assert client.get("/match/999999").status_code == 404
+        assert len(calls) == 2
+    finally:
+        restore()
+
+
+def test_match_page_pending_when_api_lacks_match():
+    setup_site()
+    with db.connect() as c:  # item-katalogen finns redan: bara matchanropet ska göras
+        c.execute("INSERT INTO items (item_id, name) VALUES (900, 'Kula')")
+    client, calls, restore = match_site({deadlock_api.METADATA_BULK_PATH: []})
+    try:
+        r = client.get("/match/601")
+        html = r.get_data(as_text=True)
+        assert r.status_code == 200 and "inte analyserad" in html
+        assert "Alva Akt" in html and "Cleo Hemlig" not in html
+        client.get("/match/601")
+        assert len(calls) == 2, "en saknad match ska inte cachas: nytt försök vid nästa besök"
+    finally:
+        restore()
+
+
+def test_member_page_links_to_matches():
+    setup_site()
+    html = site_client().get(f"/medlem/{ACC[ALVA]}").get_data(as_text=True)
+    assert 'href="/match/600"' in html and 'href="/match/601"' in html
+
+
+def test_help_sections_cover_every_cog():
+    """En ny cog utan rubrik i help.SECTIONS hamnar under "Övrigt"."""
+    import importlib
+    from discord.ext import commands
+    from cogs import help as help_cog
+    named = {cog for cog, _ in help_cog.SECTIONS} | help_cog.HIDDEN
+    found = set()
+    for path in sorted((ROOT / "cogs").glob("*.py")):
+        if path.stem == "__init__":
+            continue
+        module = importlib.import_module(f"cogs.{path.stem}")
+        for _, obj in inspect.getmembers(module, inspect.isclass):
+            if issubclass(obj, commands.Cog) and obj.__module__ == module.__name__:
+                found.add(obj.__cog_name__)
+    missing = found - named
+    assert not missing, f"saknar rubrik i help.SECTIONS: {missing}"
+
+
+def test_no_discord_in_stats_layer():
+    """stats.py och db.py ska kunna importeras av Flask-hemsidan utan discord."""
+    for name in ("stats.py", "db.py"):
+        source = (ROOT / name).read_text()
+        assert "import discord" not in source and "from discord" not in source, name
+
+
+# --- körning -----------------------------------------------------------------
+
+def main(filters: list[str]) -> int:
+    tests = [(n, f) for n, f in globals().items() if n.startswith("test_") and callable(f)]
+    if filters:
+        tests = [(n, f) for n, f in tests if any(word in n for word in filters)]
+    failed = 0
+    for name, fn in tests:
+        try:
+            result = fn()
+            if inspect.iscoroutine(result):
+                asyncio.run(result)
+            print(f"ok    {name}")
+        except Exception:
+            failed += 1
+            print(f"FEL   {name}")
+            traceback.print_exc()
+    print(f"\n{len(tests) - failed} av {len(tests)} gick igenom.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

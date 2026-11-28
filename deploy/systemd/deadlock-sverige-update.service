@@ -1,0 +1,9 @@
+[Unit]
+Description=Deadlock Sverige: hämta och starta senaste versionen
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/deadlock-sverige
+ExecStart=/opt/deadlock-sverige/deploy/update.sh

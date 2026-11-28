@@ -1,0 +1,9 @@
+[Unit]
+Description=Deadlock Sverige: leta efter ny version var 5:e minut
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

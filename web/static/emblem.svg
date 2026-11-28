@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Förbundets emblem">
+  <!-- Ruta på spets i marinblått, guldkors, dubbel art déco-ram -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd95a"/>
+      <stop offset="1" stop-color="#c9971c"/>
+    </linearGradient>
+    <clipPath id="c"><path d="M32 6 58 32 32 58 6 32Z"/></clipPath>
+  </defs>
+  <path d="M32 1 63 32 32 63 1 32Z" fill="none" stroke="url(#g)" stroke-width="1.5"/>
+  <path d="M32 6 58 32 32 58 6 32Z" fill="#0d2a4d" stroke="url(#g)" stroke-width="2"/>
+  <g clip-path="url(#c)" fill="url(#g)">
+    <rect x="24" y="0" width="7" height="64"/>
+    <rect x="0" y="28.5" width="64" height="7"/>
+  </g>
+  <circle cx="27.5" cy="32" r="5.5" fill="#0d2a4d" stroke="url(#g)" stroke-width="1.5"/>
+  <circle cx="27.5" cy="32" r="1.8" fill="url(#g)"/>
+</svg>
