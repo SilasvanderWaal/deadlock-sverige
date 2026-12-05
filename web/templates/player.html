@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% from "_macros.html" import rank, hero_chip, rate, winbar with context %}
+{% block title %}{{ (p.name if p else none) or "Okänd spelare" }}{% endblock %}
+{% block content %}
+{% set name = (p.name if p else none) or "Okänd spelare" %}
+<section class="intro intro--member">
+  <div>
+    <p class="eyebrow">Inte medlem här · konto {{ account_id }}</p>
+    <h1>{{ name }}</h1>
+    {% if p %}<p class="lede">{{ rank(p.badge, 36) }}</p>{% endif %}
+  </div>
+  <a class="back" href="{{ url_for('index') }}">Alla spelare</a>
+</section>
+
+{% if not p %}
+  <section class="panel empty">
+    <h2>Deadlock API svarade inte</h2>
+    <p>Spelarens historik kunde inte hämtas just nu. Ladda om sidan om en stund.</p>
+  </section>
+{% else %}
+  {% set t = p.total %}
+  {% set a = p.against %}
+  <section class="panel">
+    <header class="panel__head">
+      <h2>Mot oss</h2>
+      <p class="muted">Matcher där {{ name }} spelade mot någon av oss med offentlig statistik.</p>
+    </header>
+    {% if a.games %}
+      <p class="lede">
+        Ni har mött {{ name }} {{ a.games }} {{ "gång" if a.games == 1 else "gånger" }}.
+        {{ name }} vann {{ a.wins }}, vi vann {{ a.games - a.wins }}.
+        {% if a.games >= 3 and a.wins * 3 >= a.games * 2 %}En riktig plåga.
+        {% elif a.games >= 3 and a.wins * 3 <= a.games %}Ni har deras nummer.{% endif %}
+      </p>
+      <ol class="matches">
+        {% for r in a.rows[:20] %}
+          {# Resultatet från vårt håll: deras förlust är vår vinst #}
+          <li class="match {{ 'match--loss' if r.won else 'match--win' }}">
+            <a class="match__link" href="{{ url_for('match', match_id=r.match_id) }}"><span class="sr-only">Öppna match {{ r.match_id }}</span></a>
+            <span class="match__result"><span aria-hidden="true">{{ 'F' if r.won else 'V' }}</span><span class="sr-only">{{ 'Förlust' if r.won else 'Vinst' }} för oss</span></span>
+            {{ hero_chip(r.member_hero) }}
+            <span class="muted">{{ r.member }} mot</span>
+            {{ hero_chip(r.hero_id) }}
+            <span class="match__kda">{{ r.kills }}/{{ r.deaths }}/{{ r.assists }}</span>
+            <span class="match__meta muted">{{ r.start_time|rel_time }}</span>
+          </li>
+        {% endfor %}
+      </ol>
+    {% else %}
+      <p class="muted">Har aldrig spelat mot någon av oss, i alla fall inte i matcher som finns i API:et.</p>
+    {% endif %}
+    {% if p.with.games %}
+      <p class="muted board__note">
+        Har också spelat i samma lag som någon av oss {{ p.with.games }} {{ "gång" if p.with.games == 1 else "gånger" }}
+        ({{ p.with.wins }} {{ "vinst" if p.with.wins == 1 else "vinster" }}).
+      </p>
+    {% endif %}
+  </section>
+
+  {% if not t.games %}
+    <section class="panel empty">
+      <h2>Inga matcher i API:et</h2>
+      <p>Antingen helt ny, eller så har ingen skickat in deras matcher. Ett mysterium, kort sagt.</p>
+    </section>
+  {% else %}
+    <section class="tiles" aria-label="Sammanfattning">
+      <div class="tile"><span class="tile__label">Matcher</span><span class="tile__value">{{ t.games }}</span><span class="tile__note">{{ t.wins }} V · {{ t.losses }} F</span></div>
+      <div class="tile"><span class="tile__label">Winrate</span><span class="tile__value">{{ rate(t.winrate, t.rated, " %") }}</span>{{ winbar(t.winrate) }}</div>
+      <div class="tile"><span class="tile__label">K/D</span><span class="tile__value">{{ "%.2f"|format(t.kd) }}</span><span class="tile__note">{{ t.kills }}/{{ t.deaths }}/{{ t.assists }}</span></div>
+      <div class="tile"><span class="tile__label">Senast spelat</span><span class="tile__value tile__value--small">{{ p.last_played|rel_time }}</span></div>
+    </section>
+
+    <div class="columns">
+      <section class="panel">
+        <header class="panel__head">
+          <h2>Heroes</h2>
+          <p class="muted">Hela historiken i Deadlock API, de tio mest spelade.</p>
+        </header>
+        <div class="table-scroll">
+          <table class="table">
+            <thead>
+              <tr>
+                <th scope="col">Hero</th>
+                <th scope="col" class="num">Matcher</th>
+                <th scope="col">Winrate</th>
+                <th scope="col" class="num">K/D</th>
+                <th scope="col">Senast</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for h in p.heroes[:10] %}
+                <tr>
+                  <th scope="row">{{ hero_chip(h.hero_id) }}</th>
+                  <td class="num">{{ h.games }}</td>
+                  <td class="cell-win"><span class="cell-win__inner">{{ rate(h.winrate, h.rated, " %") }} {% if h.rated %}{{ winbar(h.winrate) }}{% endif %}</span></td>
+                  <td class="num">{{ rate("%.2f"|format(h.kd), h.rated) }}</td>
+                  <td class="muted">{{ h.last_played|rel_time }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <header class="panel__head">
+          <h2>Senaste matcher</h2>
+          <p class="muted">Matcher med någon av oss går att öppna.</p>
+        </header>
+        <ol class="matches">
+          {% for g in p.recent %}
+            <li class="match {{ 'match--win' if g.won else 'match--loss' }}">
+              {% if g.our_match %}<a class="match__link" href="{{ url_for('match', match_id=g.match_id) }}"><span class="sr-only">Öppna match {{ g.match_id }}</span></a>{% endif %}
+              <span class="match__result"><span aria-hidden="true">{{ 'V' if g.won else 'F' }}</span><span class="sr-only">{{ 'Vinst' if g.won else 'Förlust' }}</span></span>
+              {{ hero_chip(g.hero_id) }}
+              <span class="match__kda">{{ g.kills }}/{{ g.deaths }}/{{ g.assists }}</span>
+              <span class="match__meta muted">{{ mode_name(g.match_mode) }} · {{ g.duration_s|clock }} · {{ (g.start_time + g.duration_s)|rel_time }}</span>
+            </li>
+          {% endfor %}
+        </ol>
+      </section>
+    </div>
+  {% endif %}
+  <p class="muted board__note">Statistiken kommer från Deadlock API och uppdateras högst en gång i timmen. Street Brawl räknas inte.</p>
+{% endif %}
+{% endblock %}

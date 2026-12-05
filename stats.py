@@ -1212,3 +1212,164 @@ def cache_match(match_id: int, data: dict) -> None:
             "INSERT OR REPLACE INTO match_cache (match_id, data, fetched_at) VALUES (?, ?, ?)",
             (match_id, json.dumps(data, separators=(",", ":")), int(time.time())),
         )
+        c.executemany(
+            "INSERT OR IGNORE INTO match_players (match_id, account_id) VALUES (?, ?)",
+            [(match_id, p["account_id"]) for p in data.get("players", []) if p.get("account_id")],
+        )
+
+
+# --- spelaruppslag: vem som helst, även motståndare -------------------------------
+#
+# Ägarens beslut 2026-12-05: andra spelare (motståndare, lagkamrater utanför servern) visas med Steam-namn och egen
+# sida, både på hemsidan och i Discord. Undantag: medlemmar som valt privat med /synlighet syns aldrig på hemsidan.
+# Hemsidan har bara sidor för spelare som dykt upp i en match den visat, så den blir ingen allmän uppslagstjänst.
+
+PLAYER_CACHE_TTL = 3600   # sekunder: matchhistorik, rank och namn för en spelare hämtas högst en gång i timmen
+PLAYER_FIELDS = ("match_id", "start_time", "hero_id", "team", "kills", "deaths", "assists", "won", "duration_s",
+                 "match_mode")
+
+
+def private_member_accounts() -> set[int]:
+    """Medlemmar som valt privat: de visas aldrig på hemsidan, inte heller som motståndare."""
+    with db.connect() as c:
+        return {r["account_id"] for r in c.execute("SELECT account_id FROM members WHERE public_stats = 0")}
+
+
+def public_member_names() -> dict[int, str]:
+    """{account_id: visningsnamn} för offentliga medlemmar."""
+    with db.connect() as c:
+        return {
+            r["account_id"]: r["display_name"] or "Namnlös spelare"
+            for r in c.execute("SELECT account_id, display_name FROM members WHERE public_stats = 1")
+        }
+
+
+def steam_name_map(account_ids) -> dict[int, str]:
+    ids = list(account_ids)
+    if not ids:
+        return {}
+    with db.connect() as c:
+        rows = c.execute(
+            f"SELECT account_id, name FROM steam_names WHERE account_id IN ({','.join('?' * len(ids))})", ids
+        ).fetchall()
+    return {r["account_id"]: r["name"] for r in rows}
+
+
+def save_steam_names(names: dict[int, str]) -> None:
+    now = int(time.time())
+    with db.connect() as c:
+        c.executemany(
+            "INSERT OR REPLACE INTO steam_names (account_id, name, updated_at) VALUES (?, ?, ?)",
+            [(acc, name, now) for acc, name in names.items()],
+        )
+
+
+def site_player_allowed(account_id: int) -> bool:
+    """Har spelaren varit med i en match som hemsidan visat, där en offentlig medlem spelade?"""
+    if account_id in private_member_accounts():
+        return False
+    with db.connect() as c:
+        return c.execute(
+            "SELECT 1 FROM match_players mp JOIN matches m ON m.match_id = mp.match_id "
+            "JOIN members mem ON mem.account_id = m.account_id AND mem.public_stats = 1 "
+            "WHERE mp.account_id = ? LIMIT 1",
+            (account_id,),
+        ).fetchone() is not None
+
+
+def cached_player(account_id: int, max_age: int = PLAYER_CACHE_TTL) -> dict | None:
+    with db.connect() as c:
+        row = c.execute("SELECT data, fetched_at FROM player_cache WHERE account_id = ?", (account_id,)).fetchone()
+    if row and int(time.time()) - row["fetched_at"] < max_age:
+        return json.loads(row["data"])
+    return None
+
+
+async def fetch_player(api, account_id: int, max_age: int = PLAYER_CACHE_TTL) -> dict:
+    """{account_id, name, badge, matches} för vem som helst, ur cachen om den är färsk nog.
+
+    Matchhistoriken är ett anrop (kastar fel); rank och Steam-namn är best effort.
+    Matcherna filtreras som medlemmarnas (bara normal ranked/unranked), så siffrorna går att jämföra.
+    """
+    cached = cached_player(account_id, max_age)
+    if cached is not None:
+        return cached
+    matches, _ = await api.match_history(account_id)
+    try:
+        badge = (await api.ranks([account_id])).get(account_id, 0)
+    except Exception:
+        log.exception("Rank för spelaruppslag misslyckades")
+        badge = 0
+    try:
+        names = await api.steam_names([account_id])
+        save_steam_names(names)
+    except Exception:
+        log.exception("Steam-namn för spelaruppslag misslyckades")
+        names = steam_name_map([account_id])
+    data = {
+        "account_id": account_id, "name": names.get(account_id), "badge": badge,
+        "matches": sorted(({k: m.get(k) for k in PLAYER_FIELDS} for m in matches), key=lambda m: -m["start_time"]),
+    }
+    with db.connect() as c:
+        c.execute(
+            "INSERT OR REPLACE INTO player_cache (account_id, data, fetched_at) VALUES (?, ?, ?)",
+            (account_id, json.dumps(data, separators=(",", ":")), int(time.time())),
+        )
+    return data
+
+
+def player_summary(data: dict, members: dict[int, object], recent: int = 10) -> dict:
+    """Sammanfattning av ett spelaruppslag, och hur det gått mot och med `members` ({account_id: etikett}).
+
+    Hemsidan skickar bara offentliga medlemmar, boten alla. Mot och med räknas ur vår egen matches-tabell:
+    samma match_id och olika lag = motståndare, samma lag = lagkamrat (samma match_id räcker inte).
+    {name, badge, total, last_played, heroes, recent: [... our_match], against: {games, wins, rows}, with: {...}}
+    Vinster i against och with räknas från den uppslagna spelarens håll.
+    """
+    matches = data["matches"]
+    games = len(matches)
+    total = {k: sum(m[k] or 0 for m in matches) for k in ("kills", "deaths", "assists", "won")}
+    by_hero: dict[int, dict] = {}
+    for m in matches:
+        h = by_hero.setdefault(m["hero_id"], {"hero_id": m["hero_id"], "games": 0, "wins": 0, "kills": 0,
+                                              "deaths": 0, "assists": 0, "last_played": 0})
+        h["games"] += 1
+        h["wins"] += m["won"] or 0
+        for k in ("kills", "deaths", "assists"):
+            h[k] += m[k] or 0
+        h["last_played"] = max(h["last_played"], m["start_time"] + (m["duration_s"] or 0))
+
+    theirs = {m["match_id"]: m for m in matches if m["team"] is not None}
+    against, together, ours = [], [], set()
+    ids = [acc for acc in members if acc != data["account_id"]]
+    if theirs and ids:
+        with db.connect() as c:
+            rows = c.execute(
+                "SELECT match_id, account_id, team, hero_id, kills, deaths, assists, won, start_time FROM matches "
+                f"WHERE team IS NOT NULL AND account_id IN ({','.join('?' * len(ids))}) ORDER BY start_time DESC",
+                ids,
+            ).fetchall()
+        for r in rows:
+            them = theirs.get(r["match_id"])
+            if them is None:
+                continue
+            ours.add(r["match_id"])
+            row = {"match_id": r["match_id"], "start_time": r["start_time"], "member": members[r["account_id"]],
+                   "member_account": r["account_id"], "member_hero": r["hero_id"], "hero_id": them["hero_id"],
+                   "kills": them["kills"], "deaths": them["deaths"], "assists": them["assists"], "won": them["won"]}
+            (together if r["team"] == them["team"] else against).append(row)
+
+    def side(rows):
+        # En match med flera av oss i samma lag räknas en gång
+        per_match = {r["match_id"]: r["won"] for r in rows}
+        return {"games": len(per_match), "wins": sum(per_match.values()), "rows": rows}
+
+    return {
+        "account_id": data["account_id"], "name": data.get("name"), "badge": data.get("badge") or 0,
+        "total": {"games": games, "wins": total["won"], "kills": total["kills"], "deaths": total["deaths"],
+                  "assists": total["assists"]},
+        "last_played": max((m["start_time"] + (m["duration_s"] or 0) for m in matches), default=None),
+        "heroes": sorted(by_hero.values(), key=lambda h: (-h["games"], -h["wins"])),
+        "recent": [{**m, "our_match": m["match_id"] in ours} for m in matches[:recent]],
+        "against": side(against), "with": side(together),
+    }

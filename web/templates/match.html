@@ -7,7 +7,8 @@
     {%- if p.hero.image %}<img class="hero__img" src="{{ p.hero.image }}" alt="" width="32" height="32">{% else %}<span class="hero__img hero__img--none" aria-hidden="true"></span>{% endif -%}
     <span class="who">
       <span class="hero__name">{{ p.hero.name }}</span>
-      {%- if p.member %}<a class="who__name" href="{{ url_for('member', account_id=p.account_id) }}">{{ p.name }}</a>{% endif -%}
+      {%- if p.member %}<a class="who__name" href="{{ url_for('member', account_id=p.account_id) }}">{{ p.name }}</a>
+      {%- elif p.other %}<a class="who__name who__name--other" href="{{ url_for('player', account_id=p.account_id) }}">{{ p.other_name }}</a>{% endif -%}
     </span>
   </span>
 {%- endmacro %}
@@ -220,7 +221,7 @@
   <p class="board__note muted">
     Kill participation är andelen av lagets kills där spelaren dödade eller assisterade. Avg. unspent souls är hur
     många souls spelaren i genomsnitt bar på utan att spendera. Håll muspekaren över en rubrik för förklaring.
-    Spelare utan offentlig statistik visas bara som sin hero.
+    Klicka på ett namn för spelarens profil. Medlemmar som valt privat visas bara som sin hero.
   </p>
 </section>
 

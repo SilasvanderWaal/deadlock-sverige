@@ -16,6 +16,7 @@
 | `/stacks [period] [storlek]` | Serverns duos och trios rangordnade, plus pågående streaks |
 | `/hero [hero] [medlem] [period]` | Vem på servern som är bäst på en hero, en person på en hero, eller någons alla heroes |
 | `/utmärkelser [period]` | Awards: mest hero damage, mest damage taken, mest souls, last hits, assists, bosskada, rekordmatcher |
+| `/spelare konto` | Slå upp vem som helst (konto-ID, profil-länk eller Steam-namn): rank, mains och hur det gått mot och med oss |
 | `/match [match_id] [medlem]` | En hel match med alla tolv spelare och våra builds (standard: senaste matchen) |
 | `/veckorapport` | Senaste 7 dagarna: MVP, flest matcher, feeder, rankändringar, loss streak, tragiskaste match, bästa duo |
 | `/skam [period]` | Skamväggen: längsta loss streaks, pågående streaks, och motvilligt den längsta win streaken |
@@ -160,6 +161,9 @@ Den som inte vill synas kör `/synlighet läge:privat` och försvinner då helt 
 - Klicka på en match för alla detaljer: souls-skillnad över tid, lagjämförelse, scoreboard
   (Overview, Combat, Accuracy, Economy, Build), vem dödade vem, objectives, soulskällor och köphistorik. Matchen
   hämtas från Deadlock API första gången någon öppnar den och sparas sedan, så hemsidan behöver nå internet.
+- Alla spelare i en match har namn. Klicka på en motståndare för dennes sida: rank, heroes, senaste matcher och
+  hur det gått mot och med oss. Sidan finns bara för spelare ur matcher som visats på hemsidan, och historiken hämtas
+  från Deadlock API högst en gång i timmen. Medlemmar som valt privat visas bara som sin hero.
 - Mörkt läge är standard. Ett eget val sparas i webbläsaren.
 - Namnen är medlemmarnas visningsnamn på servern. De sparas vid profilsynken, så en ny medlem får sitt namn
   inom en timme. Hjältenamn och porträtt hämtas av boten en gång per dygn.

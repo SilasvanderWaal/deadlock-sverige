@@ -790,9 +790,14 @@ def match_site(monkey_responses):
 
 def test_match_page_privacy_and_cache():
     setup_site()  # Alva och Bo offentliga, Cleo inte; alla tre spelade match 600 och 601
+    def steam(params):
+        asked = {int(a) for a in params["account_ids"].split(",")}
+        assert ACC[CLEO] not in asked, "privat medlems namn ska inte ens efterfrågas"
+        return [{"account_id": a, "personaname": f"Fiende {a}"} for a in asked]
     client, calls, restore = match_site({
         deadlock_api.METADATA_BULK_PATH: [raw_match()],
         deadlock_api.ITEMS_PATH: [{"id": 900, "name": "Kula", "item_slot_type": "weapon", "shopable": True}],
+        deadlock_api.STEAM_PROFILES_PATH: steam,
     })
     try:
         r = client.get("/match/600")
@@ -800,21 +805,102 @@ def test_match_page_privacy_and_cache():
         html = r.get_data(as_text=True)
         assert "Alva Akt" in html and "Bo Byrå" in html
         assert "Cleo Hemlig" not in html and str(ACC[CLEO]) not in html, "sekretessbelagd medlem syns"
-        assert "88001" not in html, "okänd spelares konto-ID syns"
+        # Ägarens beslut 2026-12-05: övriga spelare visas med namn och länk till spelarsidan
+        assert "Fiende 88001" in html and "/spelare/88001" in html
         assert "Vinst. Ingen vet riktigt hur" in html
         assert html.count("class=\"copy-build\"") == 6, "en Kopiera build-knapp per spelare"
-        assert len(calls) == 2  # item-katalog + matchen
+        assert len(calls) == 3  # item-katalog + matchen + Steam-namn
 
         client.get("/match/600")
-        assert len(calls) == 2, "andra besöket ska komma ur cachen"
+        assert len(calls) == 3, "andra besöket ska komma ur cachen, även namnen"
 
         # Ingen samtyckt medlem spelade: ingen sida och inget API-anrop
         add_match(CLEO, 700)
         assert client.get("/match/700").status_code == 404
         assert client.get("/match/999999").status_code == 404
-        assert len(calls) == 2
+        assert len(calls) == 3
     finally:
         restore()
+
+
+def player_history(params=None):
+    """Matchhistorik för främlingen 88001: mötte Alva och Bo i match 600 (de i lag 0, främlingen i lag 1, förlust),
+    spelade med Alva i match 650 (samma lag, vinst) och en match utan oss."""
+    return [history_row(600, team=1, result=0, outcome=2, hero=3),
+            history_row(650, team=0, outcome=1, hero=3, start=NOW - 3 * HOUR),
+            history_row(660, team=0, outcome=1, hero=4, start=NOW - 4 * HOUR)]
+
+
+def test_player_summary_against_and_with():
+    setup_site()
+    add_match(ALVA, 650, team=0, won=1, start=NOW - 3 * HOUR)
+    api = FakeAPI({
+        deadlock_api.HISTORY_PATH.format(account_id=88001): player_history,
+        deadlock_api.RANKS_BATCH_PATH: [{"account_id": 88001, "badge": 72}],
+        deadlock_api.STEAM_PROFILES_PATH: [{"account_id": 88001, "personaname": "Fienden"}],
+    })
+    data = asyncio.run(stats.fetch_player(api, 88001))
+    assert data["name"] == "Fienden" and data["badge"] == 72 and len(data["matches"]) == 3
+    assert len(api.calls) == 3
+    asyncio.run(stats.fetch_player(api, 88001))
+    assert len(api.calls) == 3, "andra uppslaget ska komma ur cachen"
+
+    s = stats.player_summary(data, stats.public_member_names())
+    assert s["total"]["games"] == 3 and s["total"]["wins"] == 2
+    # Match 600: Alva och Bo i samma lag mot främlingen räknas som EN match; Cleo (privat) är inte med
+    assert s["against"]["games"] == 1 and s["against"]["wins"] == 0
+    assert sorted(r["member"] for r in s["against"]["rows"]) == ["Alva Akt", "Bo Byrå"]
+    assert s["with"]["games"] == 1 and s["with"]["wins"] == 1
+    assert [m["our_match"] for m in s["recent"]] == [True, True, False]
+
+    # Boten skickar alla medlemmar, även den privata
+    every = {r["account_id"]: r["discord_id"] for r in stats.all_members()}
+    assert len(stats.player_summary(data, every)["against"]["rows"]) == 3
+
+
+def test_player_page_only_for_players_from_shown_matches():
+    setup_site()
+    client, calls, restore = match_site({
+        deadlock_api.METADATA_BULK_PATH: [raw_match()],
+        deadlock_api.ITEMS_PATH: [{"id": 900, "name": "Kula", "item_slot_type": "weapon", "shopable": True}],
+        deadlock_api.STEAM_PROFILES_PATH: lambda p: [{"account_id": int(a), "personaname": f"Fiende {a}"}
+                                                     for a in p["account_ids"].split(",")],
+        deadlock_api.HISTORY_PATH.format(account_id=88001): player_history,
+        deadlock_api.RANKS_BATCH_PATH: [{"account_id": 88001, "badge": 0}],
+    })
+    try:
+        assert client.get("/spelare/88001").status_code == 404, "ingen sida innan matchen visats"
+        assert calls == [], "ett nekat uppslag ska inte kosta API-kvot"
+        client.get("/match/600")
+        r = client.get("/spelare/88001")
+        html = r.get_data(as_text=True)
+        assert r.status_code == 200 and "Fiende 88001" in html
+        assert "Ni har mött Fiende 88001 1 gång" in html and "Alva Akt" in html
+        assert "Cleo Hemlig" not in html
+        assert client.get(f"/spelare/{ACC[CLEO]}").status_code == 404, "privat medlem: ingen spelarsida"
+        r = client.get(f"/spelare/{ACC[ALVA]}")
+        assert r.status_code == 302 and r.headers["Location"].endswith(f"/medlem/{ACC[ALVA]}")
+        assert client.get("/spelare/123456").status_code == 404, "godtyckliga konton går inte att slå upp"
+    finally:
+        restore()
+
+
+def test_player_command_in_discord():
+    setup_site()
+    add_match(ALVA, 650, team=0, won=1, start=NOW - 3 * HOUR)
+    from cogs.deep import player_embed
+    api = FakeAPI({
+        deadlock_api.HISTORY_PATH.format(account_id=88001): player_history,
+        deadlock_api.RANKS_BATCH_PATH: [{"account_id": 88001, "badge": 72}],
+        deadlock_api.STEAM_PROFILES_PATH: [{"account_id": 88001, "personaname": "Fienden"}],
+    })
+    data = asyncio.run(stats.fetch_player(api, 88001))
+    members = {r["account_id"]: r["discord_id"] for r in stats.all_members()}
+    embed = player_embed(stats.player_summary(data, members), {1: "Haze"})
+    fields = {f.name: f.value for f in embed.fields}
+    assert embed.title == "Fienden" and "3 (2 V / 1 F)" == fields["Matcher"]
+    assert f"<@{CLEO}>" in fields["Mot oss"], "i Discord syns alla medlemmar, även de som valt privat på hemsidan"
+    assert fields["Med oss"] == "1 match i samma lag, 1 vinst."
 
 
 def test_match_page_pending_when_api_lacks_match():

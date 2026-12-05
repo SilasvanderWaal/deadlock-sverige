@@ -1,8 +1,12 @@
 """Hemsidan: medlemsstatistik. Offentligt som standard, utom för den som valt privat via /synlighet.
 
-Läser databasen genom `stats.site_*`, som filtrerar på members.public_stats i SQL (offentligt som standard). Enda API-anropet: matchsidan hämtar en
-match första gången någon öppnar den (och item-katalogen om boten inte hunnit hämta den), sedan cachas den. Använd aldrig `stats.all_members()`
-eller rankningarna för boten här: de tar inte hänsyn till den som valt privat.
+Läser databasen genom `stats.site_*`, som filtrerar på members.public_stats i SQL (offentligt som standard). API-anrop:
+matchsidan hämtar en match första gången någon öppnar den (och item-katalogen om boten inte hunnit hämta den) och
+Steam-namn för spelare som saknar namn; spelarsidan hämtar en spelares historik högst en gång i timmen. Allt cachas.
+Använd aldrig `stats.all_members()` eller rankningarna för boten här: de tar inte hänsyn till den som valt privat.
+
+Andra spelare än medlemmar (motståndare, lagkamrater utanför servern) visas med namn och egen sida: ägarens beslut
+2026-12-05. Medlemmar som valt privat visas fortfarande bara som sin hero.
 
 Utveckling: flask --app web.app run --debug   (från projektroten)
 Drift:      gunicorn -b 0.0.0.0:8000 web.app:app   (se docker-compose.yml)
@@ -13,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-from flask import Flask, abort, render_template, request
+from flask import Flask, abort, redirect, render_template, request, url_for
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -94,6 +98,32 @@ def fetch_match(match_id: int) -> tuple[dict | None, str | None]:
     return data, None
 
 
+def run_api(work):
+    """Kör `work(api)` mot en ny API-klient. Hemsidan är synkron, API-klienten asynkron."""
+    async def run():
+        api = DeadlockAPI()
+        try:
+            return await work(api)
+        finally:
+            await api.close()
+    return asyncio.run(run())
+
+
+def player_names(account_ids: list[int]) -> dict[int, str]:
+    """Steam-namn ur databasen; de som saknas hämtas i ett anrop (best effort) och sparas."""
+    names = stats.steam_name_map(account_ids)
+    missing = [a for a in account_ids if a not in names]
+    if missing:
+        try:
+            fetched = run_api(lambda api: api.steam_names(missing))
+        except Exception:
+            log.exception("Steam-namn till matchsidan misslyckades")
+            fetched = {}
+        stats.save_steam_names(fetched)
+        names.update(fetched)
+    return names
+
+
 def create_app() -> Flask:
     app = Flask(__name__)
     app.json.ensure_ascii = False
@@ -147,8 +177,28 @@ def create_app() -> Flask:
             data, problem = fetch_match(match_id)
         if data is None:
             return render_template("match_pending.html", info=info, problem=problem), 200
-        view = match_view.build(data, info["public"], stats.hero_catalog(), stats.item_catalog())
+        private = stats.private_member_accounts()
+        others = [p["account_id"] for p in data["players"]
+                  if p["account_id"] and p["account_id"] not in info["public"] and p["account_id"] not in private]
+        view = match_view.build(data, info["public"], stats.hero_catalog(), stats.item_catalog(),
+                                names=player_names(others), hidden=private)
         return render_template("match.html", v=view, info=info)
+
+    @app.get("/spelare/<int:account_id>")
+    def player(account_id: int):
+        if account_id in stats.public_member_names():
+            return redirect(url_for("member", account_id=account_id))
+        if not stats.site_player_allowed(account_id):
+            abort(404)  # bara spelare ur matcher som hemsidan visat; privata medlemmar aldrig
+        try:
+            data = stats.cached_player(account_id) or run_api(lambda api: stats.fetch_player(api, account_id))
+        except Exception:
+            log.exception("Spelaruppslag misslyckades för %s", account_id)
+            return render_template("player.html", p=None, account_id=account_id), 200
+        p = stats.player_summary(data, stats.public_member_names())
+        p["total"] = rates(p["total"])
+        p["heroes"] = [rates(h) for h in p["heroes"]]
+        return render_template("player.html", p=p, account_id=account_id)
 
     @app.errorhandler(404)
     def not_found(_):

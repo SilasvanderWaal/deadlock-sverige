@@ -1,4 +1,6 @@
-"""Djupare statistik: /hero, /utmärkelser och /match.
+"""Djupare statistik: /hero, /utmärkelser, /match och /spelare.
+
+/spelare slår upp vem som helst (även motståndare) direkt mot API:et, med en timmes cache i player_cache.
 
 /hero och /utmärkelser läser databasen. /match frågar API:et direkt (en enskild matchs fullständiga
 data sparas inte), men resultatet cachas i API-klienten eftersom avslutade matcher inte ändras.
@@ -11,6 +13,7 @@ from discord.ext import commands
 
 import stats
 from cogs.leaderboard import PERIOD_TEXT, Period
+from deadlock_api import rank_image_url
 from embeds import hero_label
 
 log = logging.getLogger(__name__)
@@ -31,6 +34,46 @@ def kda(r: dict) -> str:
 
 def rate(r: dict) -> float:
     return r["wins"] / r["games"] if r["games"] else 0.0
+
+
+def player_embed(s: dict, heroes: dict[int, str]) -> discord.Embed:
+    """Ett spelaruppslag som embed. `s` från stats.player_summary med {account_id: discord_id} som medlemmar."""
+    name = discord.utils.escape_markdown(s["name"] or "Okänd spelare")
+    t = s["total"]
+    embed = discord.Embed(title=name, description=f"Konto `{s['account_id']}`", color=COLOR)
+    embed.add_field(name="Rank", value=stats.rank_label(s["badge"]))
+    image = rank_image_url(s["badge"])
+    if image:
+        embed.set_thumbnail(url=image)
+    if t["games"]:
+        embed.add_field(name="Matcher", value=f"{t['games']} ({t['wins']} V / {t['games'] - t['wins']} F)")
+        embed.add_field(name="Winrate", value=f"{100 * t['wins'] / t['games']:.0f} %")
+        embed.add_field(name="K/D/A", value=f"{t['kills']}/{t['deaths']}/{t['assists']} (K/D {t['kills'] / max(t['deaths'], 1):.2f})")
+        embed.add_field(name="Mains", value="\n".join(
+            f"{hero_label(heroes, h['hero_id'])}: {h['games']} matcher, {100 * rate(h):.0f} %" for h in s["heroes"][:3]
+        ), inline=False)
+    else:
+        embed.add_field(name="Matcher", value="Inga i API:et. Ett mysterium.")
+    a = s["against"]
+    if a["games"]:
+        verdict = (" En riktig plåga." if a["games"] >= 3 and 3 * a["wins"] >= 2 * a["games"]
+                   else " Ni har deras nummer." if a["games"] >= 3 and 3 * a["wins"] <= a["games"] else "")
+        lines = [f"{a['games']} {'match' if a['games'] == 1 else 'matcher'}. {name} vann {a['wins']}, "
+                 f"vi vann {a['games'] - a['wins']}.{verdict}"]
+        lines += [
+            f"{'F' if r['won'] else 'V'} · <@{r['member']}> ({hero_label(heroes, r['member_hero'])}) mot "
+            f"{hero_label(heroes, r['hero_id'])} {r['kills']}/{r['deaths']}/{r['assists']} · <t:{r['start_time']}:R>"
+            for r in a["rows"][:5]
+        ]
+        embed.add_field(name="Mot oss", value="\n".join(lines)[:1024], inline=False)
+    else:
+        embed.add_field(name="Mot oss", value="Har aldrig spelat mot någon av oss.", inline=False)
+    w = s["with"]
+    if w["games"]:
+        embed.add_field(name="Med oss", value=f"{w['games']} {'match' if w['games'] == 1 else 'matcher'} i samma lag, "
+                        f"{w['wins']} {'vinst' if w['wins'] == 1 else 'vinster'}.", inline=False)
+    embed.set_footer(text="Bara normala matcher (ranked och unranked). Uppdateras högst en gång i timmen.")
+    return embed
 
 
 class Deep(commands.Cog):
@@ -152,6 +195,43 @@ class Deep(commands.Cog):
         embed.add_field(name="​", value=f"Uppdaterat <t:{updated}:R>.", inline=False)
         embed.set_footer(text=f"Snitt per match om inget annat anges. Minst {stats.MIN_GAMES_RATE} matcher krävs.")
         await interaction.response.send_message(embed=embed)
+
+    # --- /spelare ---------------------------------------------------------------
+
+    @app_commands.command(name="spelare", description="Slå upp vem som helst: rank, heroes och hur det gått mot oss")
+    @app_commands.describe(konto="Konto-ID, SteamID64, profil-länk eller Steam-namn")
+    async def player(self, interaction: discord.Interaction, konto: str):
+        await interaction.response.defer()
+        account_id = stats.parse_account_id(konto)
+        if account_id is None:
+            try:
+                hits = await self.bot.api.search_players(konto.strip())
+            except Exception:
+                log.exception("Namnsökning till /spelare misslyckades")
+                hits = []
+            if len(hits) != 1:
+                text = (
+                    "Hittade ingen med det namnet. Testa med konto-ID, SteamID64 eller en steamcommunity.com/profiles/-länk."
+                    if not hits else
+                    "Flera träffar. Kör `/spelare` igen med rätt konto-ID:\n" + "\n".join(
+                        f"• **{discord.utils.escape_markdown(h['name'])}**: `{h['account_id']}` "
+                        f"({h['matches_30d']} matcher senaste 30 dagarna)" for h in hits
+                    )
+                )
+                await interaction.followup.send(text, ephemeral=True)
+                return
+            account_id = hits[0]["account_id"]
+        try:
+            data = await stats.fetch_player(self.bot.api, account_id)
+        except Exception:
+            log.exception("Spelaruppslag misslyckades för %s", account_id)
+            await interaction.followup.send("API:et svarade inte. Försök igen om en stund.", ephemeral=True)
+            return
+        members = {r["account_id"]: r["discord_id"] for r in stats.all_members()}
+        await interaction.followup.send(
+            embed=player_embed(stats.player_summary(data, members), await self.bot.api.hero_names()),
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
 
     # --- /match ------------------------------------------------------------------
 

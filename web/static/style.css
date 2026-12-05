@@ -252,6 +252,7 @@ h2 { font-size: 1.15rem; letter-spacing: 0.1em; text-transform: uppercase; }
 .tile--bad { border-top-color: var(--loss); }
 .tile__label { font-size: 0.7rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
 .tile__value { font-family: var(--display); font-size: 2rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tile__value--small { font-size: 1.25rem; }
 .tile__note { font-size: 0.85rem; color: var(--muted); }
 .tile .winbar { width: 100%; margin-top: 0.3rem; }
 
@@ -381,6 +382,8 @@ span.team-a, span.team-b, dd.team-a, dd.team-b { color: var(--team); }
 .board__note { font-size: 0.8rem; margin: 0.9rem 0 0; max-width: 90ch; }
 .who { display: inline-flex; flex-direction: column; line-height: 1.2; }
 .who__name { font-size: 0.8rem; font-weight: 400; }
+.who__name--other { color: var(--muted); }
+.who__name--other:hover { color: var(--gold); }
 .tag { font-size: 0.7rem; font-weight: 400; color: var(--loss); border: 1px solid currentColor; border-radius: 999px; padding: 0 0.4rem; }
 
 .build { display: flex; gap: 0.25rem; flex-wrap: wrap; max-width: 34rem; white-space: normal; }

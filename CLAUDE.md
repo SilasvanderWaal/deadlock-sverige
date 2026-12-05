@@ -33,12 +33,17 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   Matchsidan `/match/<id>` (`web/match_view.py` gör om data till vy) finns bara för matcher där en samtyckt medlem
   spelade (`stats.site_match`), så den kan inte användas för godtyckliga uppslag. Första besöket hämtar
   `DeadlockAPI.match_inspect` (~0,6 MB kvot, ~45 kB sparat i `match_cache`); saknas matchen i API:et cachas inget.
-  Andra spelare än samtyckta medlemmar visas bara som hjälte, utan namn eller konto-ID. Items: tabellen `items`.
+  **Andra spelare (ägarens beslut 2026-12-05):** motståndare och lagkamrater utanför servern visas med Steam-namn och
+  länk till spelarsidan `/spelare/<id>` (namn, rank, heroes, senaste matcher, "mot oss" och "med oss"). Spelarsidan
+  finns bara för spelare i `match_players`, alltså ur matcher hemsidan visat, så den är ingen allmän uppslagstjänst.
+  Historiken hämtas med `stats.fetch_player` och cachas en timme i `player_cache`. Medlemmar som valt privat visas
+  fortfarande bara som hero, utan namn, länk eller konto-ID. Om förbundet invänder är planen att lägga hemsidan
+  bakom inloggning med Discord i stället för att dölja namnen igen. Items: tabellen `items`.
 - `stats.py` är statistiklagret: SQL, rankningar, hämtning, parsning av konto-ID. **Känner inte till Discord.**
   Flask-hemsidan ska importera `db.py` och `stats.py` direkt, så håll dem fria från discord-importer.
 - `deadlock_api.py`: all kunskap om API:ets endpoints och fältnamn bor här och ingen annanstans.
 - `db.py`: SQLite-schema. Tabeller: `members` (discord_id ↔ account_id), `matches`, `ranks`, `hero_totals`, `profiles`, `patches`,
-  `mates` (lagkamrater per medlem, ≥ 3 matcher), `steam_names` (bara publikt visningsnamn), `heroes` och `items` (kataloger för hemsidan), `match_cache` (matchsidans data). Nya kolumner läggs till
+  `mates` (lagkamrater per medlem, ≥ 3 matcher), `steam_names` (bara publikt visningsnamn), `heroes` och `items` (kataloger för hemsidan), `match_cache` (matchsidans data), `match_players` (spelarna i `match_cache`), `player_cache` (spelaruppslag, en timme). Nya kolumner läggs till
   med en migrering i `db.init()`, eftersom `CREATE TABLE IF NOT EXISTS` inte ändrar befintliga tabeller.
 - **Stackar och duos:** samma `match_id` räcker inte, medlemmar kan ha spelat mot varandra. Jämför alltid även
   `matches.team`. Duo- och stackstatistik räknas ur vår egen `matches` (komplett historik); `mate-stats` används bara
@@ -48,7 +53,9 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
 - Kommandon läser bara från databasen. Ett bakgrundsjobb (`cogs/members.py`, `REFRESH_MINUTES`, standard 60)
   hämtar data: rank + hjältestatistik i batch (två anrop för hela gruppen), matchhistorik per medlem.
   **Undantag:** `/spelar-nu` frågar `/v1/matches/active` direkt (pågående matcher finns inte i databasen), och
-  `/match` hämtar en hel match via bulk-metadata (cachas i `DeadlockAPI._matches`, avslutade matcher ändras inte).
+  `/match` hämtar en hel match via bulk-metadata (cachas i `DeadlockAPI._matches`, avslutade matcher ändras inte),
+  och `/spelare` slår upp vem som helst via `stats.fetch_player` (samma cache som hemsidans spelarsida). I Discord
+  räknas "mot oss" med alla medlemmar, på hemsidan bara offentliga (`stats.player_summary` får medlemmarna som argument).
 - `cogs/reports.py`: jobb var 15:e minut. Veckorapport måndagar 09:00 Europe/Stockholm (`meta.weekly_report` = ISO-vecka,
   så omstarter inte dubblerar), patchpåverkan när en patch är 7–10 dagar gammal (`patches.impact_posted`).
   `rank_history` får en rad per ny badge (baslinje från `ranks` vid `db.init()`) och driver "rankrörelser".
@@ -112,7 +119,8 @@ i `deadlock_api.html_to_markdown`; `cogs/patches.py` sparar i tabellen `patches`
   Inga utropstecken eller smileys i regel- och hjälptext. Ändra inte tonen utan att fråga.
 - Bara slash-kommandon, inga privilegierade intents. Bara `discord.Intents.default()`.
 - `members.public_stats`: offentligt är standard (**ägarens beslut 2026-11-28**: statistiken är redan publik i API:et).
-  Den som valt privat med `/synlighet` (`visibility_set_at` satt) får aldrig synas på hemsidan, inte ens som lagkamrat.
+  Den som valt privat med `/synlighet` (`visibility_set_at` satt) får aldrig synas på hemsidan, inte ens som lagkamrat
+  eller motståndare (`stats.private_member_accounts`).
 - K/D, winrate och feeder kräver minst 5 matcher i rankningar (`stats.MIN_GAMES_RATE`). Feeder (`stats.gravediggers`,
   hemsidans topplista, rollen) räknar deaths **per match**, aldrig totalt: totalen vinner alltid den som spelar mest.
 - Rank-roller kräver *Manage Roles* och att botens roll ligger över dem. Forum-taggar max 20 per kanal (Discord-gräns),

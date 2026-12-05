@@ -1,8 +1,9 @@
 """Matchsidan: gör om en sparad match (DeadlockAPI.match_inspect) till det mallen visar.
 
 Rena funktioner utan Flask och databas, så att de går att testa direkt.
-Integritet: bara spelare i `public` (offentliga medlemmar) får namn och länk. Alla andra, även medlemmar som
-valt privat, visas enbart som hjälte. Konto-ID lämnar aldrig den här modulen för andra än offentliga.
+Integritet: offentliga medlemmar (`public`) får namn och länk till sin medlemssida. Övriga spelare får Steam-namn
+(`names`) och länk till spelarsidan: ägarens beslut 2026-12-05. Medlemmar som valt privat (`hidden`) visas enbart
+som hero, och deras konto-ID lämnar aldrig den här modulen.
 """
 from collections import defaultdict
 
@@ -107,8 +108,11 @@ def souls_chart(players: list[dict], duration: int, objectives: list[dict], mid_
     }
 
 
-def build(data: dict, public: dict[int, dict], heroes: dict[int, dict], items: dict[int, dict]) -> dict:
-    """Allt matchsidan visar. `public` = {account_id: {name, ...}} för offentliga medlemmar i matchen."""
+def build(data: dict, public: dict[int, dict], heroes: dict[int, dict], items: dict[int, dict],
+          names: dict[int, str] | None = None, hidden: set[int] | None = None) -> dict:
+    """Allt matchsidan visar. `public` = {account_id: {name, ...}} för offentliga medlemmar i matchen,
+    `names` = Steam-namn för övriga, `hidden` = medlemmar som valt privat."""
+    names, hidden = names or {}, hidden or set()
     duration = max(data["duration_s"], 1)
     minutes = duration / 60
     lanes = {lane: i + 1 for i, lane in enumerate(sorted({
@@ -150,6 +154,9 @@ def build(data: dict, public: dict[int, dict], heroes: dict[int, dict], items: d
             **raw,
             "member": member,
             "name": (member.get("name") or "Namnlös spelare") if member else None,
+            # Övriga spelare: Steam-namn och länk till spelarsidan. Privata medlemmar: inget namn, ingen länk.
+            "other": not member and raw["account_id"] not in hidden and bool(raw["account_id"]),
+            "other_name": names.get(raw["account_id"]) or "Okänd spelare",
             "hero": hero,
             "won": raw["team"] == data["winning_team"],
             "level": f["level"],

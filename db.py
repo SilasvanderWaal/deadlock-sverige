@@ -1,4 +1,5 @@
 """SQLite-lager. Delas med Flask-hemsidan senare (samma fil, samma schema)."""
+import json
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -133,6 +134,16 @@ CREATE TABLE IF NOT EXISTS items (
     cost    INTEGER,
     image   TEXT
 );
+CREATE TABLE IF NOT EXISTS player_cache (
+    account_id INTEGER PRIMARY KEY,  -- spelaruppslag (/spelare på hemsidan och i Discord), för vem som helst
+    data       TEXT NOT NULL,        -- JSON: {name, badge, matches: [matchhistorik som räknas]}
+    fetched_at INTEGER NOT NULL      -- cachas en stund så att besök inte äter API-kvot
+);
+CREATE TABLE IF NOT EXISTS match_players (
+    match_id   INTEGER NOT NULL,     -- alla spelare i matcher som hemsidan visat (ur match_cache): avgör vilka
+    account_id INTEGER NOT NULL,     -- spelarsidor som finns, så att hemsidan inte blir en uppslagstjänst för alla
+    PRIMARY KEY (match_id, account_id)
+);
 CREATE TABLE IF NOT EXISTS match_cache (
     match_id   INTEGER PRIMARY KEY,  -- hemsidans matchsida: avslutade matcher ändras inte, så de hämtas en gång
     data       TEXT NOT NULL,        -- JSON från DeadlockAPI.match_inspect
@@ -182,3 +193,11 @@ def init() -> None:
             "SELECT account_id, badge, updated_at FROM ranks "
             "WHERE account_id NOT IN (SELECT account_id FROM rank_history)"
         )
+        # match_players infördes 2026-12-05: fyll i från matcher som cachades innan.
+        for row in conn.execute(
+            "SELECT match_id, data FROM match_cache WHERE match_id NOT IN (SELECT match_id FROM match_players)"
+        ).fetchall():
+            conn.executemany(
+                "INSERT OR IGNORE INTO match_players (match_id, account_id) VALUES (?, ?)",
+                [(row["match_id"], p["account_id"]) for p in json.loads(row["data"]).get("players", []) if p.get("account_id")],
+            )
