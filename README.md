@@ -92,8 +92,8 @@ Detaljstatistiken kan dröja i API:et; boten väntar upp till en timme och posta
 
 ## 3d. Veckorapport och patchpåverkan (valfritt)
 
-Postas i `REPORT_CHANNEL_ID`, eller i `MATCH_CHANNEL_ID` om den inte är satt. Utan någon av dem postas inget
-automatiskt, men `/veckorapport` och `/patchpåverkan` fungerar ändå.
+Postas i `REPORT_CHANNEL_ID`, eller i `MATCH_CHANNEL_ID` om den inte är satt (se [3f](#3f-infokanaler)). Utan någon
+av dem postas inget automatiskt, men `/veckorapport` och `/patchpåverkan` fungerar ändå.
 
 - **Veckorapporten** går måndagar från 09:00 svensk tid och täcker de senaste 7 dagarna.
 - **Patchpåverkan** postas en gång per patch, när patchen är en vecka gammal.
@@ -110,7 +110,19 @@ automatiskt, men `/veckorapport` och `/patchpåverkan` fungerar ändå.
   *Obesegrad*, *Förlustombud*) byter boten namn på dem vid nästa rotation.
   Kräver *Manage Roles* och att botens roll ligger ovanför dem, precis som rank-rollerna.
 
-Avgjorda vad, klarade utmaningar och veckans roller postas i rapportkanalen (`REPORT_CHANNEL_ID` eller `MATCH_CHANNEL_ID`).
+## 3f. Infokanaler
+
+Varje sorts automatiskt inlägg kan få en egen kanal. Boten behöver *Send Messages* och *Embed Links* i dem.
+
+| Inställning | Vad som postas |
+|---|---|
+| `REPORT_CHANNEL_ID` | Veckorapporten (måndagar 09:00) och patchpåverkan |
+| `AWARDS_CHANNEL_ID` | Veckans awards (måndagar 09:00, de senaste 7 dagarna, samma som `/utmärkelser period:vecka`) |
+| `BETS_CHANNEL_ID` | Avgjorda bets, veckopengen, veckans utmaningar och klarade utmaningar |
+| `ACHIEVEMENTS_CHANNEL_ID` | Veckans prestationsroller |
+
+En kanal som inte är inställd faller tillbaka på `REPORT_CHANNEL_ID`, och sedan på `MATCH_CHANNEL_ID`. Utan någon
+av dem postas inget automatiskt, men kommandona fungerar ändå.
 
 ## 4. Kör lokalt
 

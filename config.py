@@ -21,6 +21,12 @@ class Settings:
     match_feed_minutes: int = int(os.getenv("MATCH_FEED_MINUTES", "10"))
     # Veckorapport och patchpåverkan. Utelämnad = samma kanal som matchflödet.
     report_channel_id: int | None = int(os.environ["REPORT_CHANNEL_ID"]) if os.getenv("REPORT_CHANNEL_ID") else None
+    # Egna kanaler per sorts inlägg (se channels.py). Utelämnad = REPORT_CHANNEL_ID, sedan MATCH_CHANNEL_ID.
+    awards_channel_id: int | None = int(os.environ["AWARDS_CHANNEL_ID"]) if os.getenv("AWARDS_CHANNEL_ID") else None
+    bets_channel_id: int | None = int(os.environ["BETS_CHANNEL_ID"]) if os.getenv("BETS_CHANNEL_ID") else None
+    achievements_channel_id: int | None = (
+        int(os.environ["ACHIEVEMENTS_CHANNEL_ID"]) if os.getenv("ACHIEVEMENTS_CHANNEL_ID") else None
+    )
     db_path: str = os.getenv("DB_PATH", "data/forbund.db")
     refresh_minutes: int = int(os.getenv("REFRESH_MINUTES", "60"))
 

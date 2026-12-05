@@ -13,9 +13,9 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+import channels
 import stats
 from cogs.reports import REPORT_HOUR, REPORT_WEEKDAY, TZ, WEEK
-from config import settings
 from embeds import hero_label
 
 log = logging.getLogger(__name__)
@@ -50,23 +50,17 @@ class Economy(commands.Cog):
     async def cog_unload(self):
         self.economy_loop.cancel()
 
-    async def _channel(self):
-        cid = settings.report_channel_id or settings.match_channel_id
-        if not cid:
-            return None
-        return self.bot.get_channel(cid) or await self.bot.fetch_channel(cid)
-
     # --- bakgrundsjobb ------------------------------------------------------------
 
     @tasks.loop(minutes=15)
     async def economy_loop(self):
         try:
-            channel = await self._channel()
-            await self._settle(channel)
-            await self._weekly(channel)
-            await self._challenges(channel)
+            bets = await channels.resolve(self.bot, channels.BETS)
+            await self._settle(bets)
+            await self._weekly(bets, await channels.resolve(self.bot, channels.ACHIEVEMENTS))
+            await self._challenges(bets)
         except discord.Forbidden:
-            log.error("Ekonomi: saknar behörighet i rapportkanalen")
+            log.error("Ekonomi: saknar behörighet i bets- eller achievements-kanalen")
         except Exception:
             log.exception("Ekonomijobbet misslyckades")
 
@@ -96,7 +90,8 @@ class Economy(commands.Cog):
         embed = discord.Embed(title="Bets avgjorda", description="\n".join(lines)[:4000], color=GOLD)
         await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 
-    async def _weekly(self, channel) -> None:
+    async def _weekly(self, channel, roles_channel) -> None:
+        """Måndagens utskick: prestationsroller i roles_channel, veckopeng och utmaningar i channel (bets)."""
         now = datetime.now(TZ)
         if now.weekday() != REPORT_WEEKDAY or now.hour < REPORT_HOUR:
             return
@@ -105,8 +100,8 @@ class Economy(commands.Cog):
             guild = self.bot.home_guild()
             if guild is not None:
                 embed = await self.rotate_roles(guild)
-                if channel and embed:
-                    await channel.send(embed=embed)
+                if roles_channel and embed:
+                    await roles_channel.send(embed=embed)
                 stats.set_meta("roles_week", week)
         if stats.get_meta("allowance_week") != week:
             n = stats.pay_allowance()

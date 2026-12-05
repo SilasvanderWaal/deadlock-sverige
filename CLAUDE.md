@@ -56,7 +56,10 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   `/match` hämtar en hel match via bulk-metadata (cachas i `DeadlockAPI._matches`, avslutade matcher ändras inte),
   och `/spelare` slår upp vem som helst via `stats.fetch_player` (samma cache som hemsidans spelarsida). I Discord
   räknas "mot oss" med alla medlemmar, på hemsidan bara offentliga (`stats.player_summary` får medlemmarna som argument).
-- `cogs/reports.py`: jobb var 15:e minut. Veckorapport måndagar 09:00 Europe/Stockholm (`meta.weekly_report` = ISO-vecka,
+- Infokanaler (`channels.py`): `REPORT_CHANNEL_ID` (veckorapport, patchpåverkan), `AWARDS_CHANNEL_ID` (veckans awards),
+  `BETS_CHANNEL_ID` (bets, veckopeng, utmaningar), `ACHIEVEMENTS_CHANNEL_ID` (prestationsroller). Saknad kanal faller
+  tillbaka på `REPORT_CHANNEL_ID` och sedan `MATCH_CHANNEL_ID`. Nya automatiska inlägg hämtar kanal med `channels.resolve`.
+- `cogs/reports.py`: jobb var 15:e minut. Veckans awards måndagar 09:00 (`meta.awards_week`, `deep.awards_embed`). Veckorapport måndagar 09:00 Europe/Stockholm (`meta.weekly_report` = ISO-vecka,
   så omstarter inte dubblerar), patchpåverkan när en patch är 7–10 dagar gammal (`patches.impact_posted`).
   `rank_history` får en rad per ny badge (baslinje från `ranks` vid `db.init()`) och driver "rankrörelser".
   Streaks räknas i `stats._runs`. Kräver `tzdata` (python:slim saknar tidszonsdata).

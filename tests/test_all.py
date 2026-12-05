@@ -379,6 +379,75 @@ def test_bets_refund_after_expiry_and_loss():
     assert stats.balance(CLEO) == stats.START_BALANCE - 100
 
 
+def test_info_posts_go_to_their_own_channels():
+    import channels
+    from cogs.economy import Economy
+    from cogs.reports import Reports
+
+    original = channels.settings
+    try:
+        channels.settings = MagicMock(report_channel_id=None, match_channel_id=None, awards_channel_id=None,
+                                      bets_channel_id=None, achievements_channel_id=None)
+        assert channels.channel_id(channels.BETS) is None, "ingen kanal alls: inget postas"
+        channels.settings.match_channel_id = 1
+        assert channels.channel_id(channels.AWARDS) == 1, "reserv: matchkanalen"
+        channels.settings.report_channel_id = 2
+        assert {k: channels.channel_id(k) for k in channels._OWN} == dict.fromkeys(channels._OWN, 2)
+        channels.settings.awards_channel_id, channels.settings.bets_channel_id = 3, 4
+        channels.settings.achievements_channel_id = 5
+        assert [channels.channel_id(k) for k in (channels.REPORTS, channels.AWARDS, channels.BETS, channels.ACHIEVEMENTS)] == [2, 3, 4, 5]
+
+        posted = {}
+        bot = MagicMock()
+        bot.get_channel.side_effect = lambda cid: posted.setdefault(cid, MagicMock(id=cid))
+
+        # Rapportjobbet: veckorapport och patchpåverkan i rapportkanalen, awards i sin egen
+        reports = Reports.__new__(Reports)
+        reports.bot = bot
+        seen = []
+        for name in ("_maybe_weekly", "_maybe_impact", "_maybe_awards"):
+            setattr(reports, name, AsyncMock(side_effect=lambda ch, n=name: seen.append((n, ch.id))))
+        asyncio.run(Reports.report_loop.coro(reports))
+        assert seen == [("_maybe_weekly", 2), ("_maybe_impact", 2), ("_maybe_awards", 3)]
+
+        # Ekonomijobbet: bets och utmaningar i bets-kanalen, prestationsroller i achievements-kanalen
+        economy = Economy.__new__(Economy)
+        economy.bot = bot
+        economy._settle = AsyncMock()
+        economy._weekly = AsyncMock()
+        economy._challenges = AsyncMock()
+        asyncio.run(Economy.economy_loop.coro(economy))
+        assert economy._settle.call_args.args[0].id == 4
+        assert [c.id for c in economy._weekly.call_args.args] == [4, 5]
+        assert economy._challenges.call_args.args[0].id == 4
+    finally:
+        channels.settings = original
+
+
+def test_weekly_awards_posted_once_on_monday():
+    import cogs.reports as reports_module
+    from cogs.reports import Reports
+    reset_db()
+    add_members(ALVA, BO)
+    with db.connect() as c:
+        c.execute("INSERT INTO scoreboard (period, metric, account_id, value, matches, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                  ("vecka", stats.AWARDS[0][0], ACC[ALVA], 12345, 6, NOW))
+    channel = MagicMock(send=AsyncMock())
+    reports = Reports.__new__(Reports)
+    from datetime import datetime
+    monday = datetime(2026, 11, 30, 9, 30, tzinfo=reports_module.TZ)
+    real_datetime = reports_module.datetime
+    reports_module.datetime = MagicMock(now=lambda tz=None: monday)
+    try:
+        asyncio.run(reports._maybe_awards(channel))
+        asyncio.run(reports._maybe_awards(channel))
+    finally:
+        reports_module.datetime = real_datetime
+    assert channel.send.await_count == 1, "en gång per vecka, även efter omstart"
+    embed = channel.send.call_args.kwargs["embed"]
+    assert embed.title == "Veckans awards" and f"<@{ALVA}>" in embed.fields[0].value
+
+
 def test_challenges_list_every_member():
     """Regression 2026-11-28: bara de fem med mest framsteg visades."""
     reset_db()

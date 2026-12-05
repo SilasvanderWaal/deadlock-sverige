@@ -19,6 +19,23 @@ from embeds import hero_label
 log = logging.getLogger(__name__)
 
 COLOR = 0x8B0000
+
+
+def awards_embed(period: str, title: str) -> discord.Embed | None:
+    """Awards för en period (/utmärkelser och måndagens inlägg), eller None om ingen har tillräckligt med matcher."""
+    awards = stats.awards(period)
+    if not awards:
+        return None
+    embed = discord.Embed(title=title, color=COLOR)
+    for a in awards:
+        rows = a["rows"]
+        lines = [f"<@{rows[0]['discord_id']}>: **{big(rows[0]['value'], a['fmt'])}** ({rows[0]['matches']} matcher)"]
+        lines += [f"{i}. <@{r['discord_id']}>: {big(r['value'], a['fmt'])}" for i, r in enumerate(rows[1:3], start=2)]
+        embed.add_field(name=a["title"], value="\n".join(lines), inline=True)
+    updated = max(r["updated_at"] for a in awards for r in a["rows"])
+    embed.add_field(name="\u200b", value=f"Uppdaterat <t:{updated}:R>.", inline=False)
+    embed.set_footer(text=f"Snitt per match om inget annat anges. Minst {stats.MIN_GAMES_RATE} matcher krävs.")
+    return embed
 MAX_BUILDS = 4  # byggen i /match: fler medlemmar än så får inte plats snyggt
 
 
@@ -178,22 +195,13 @@ class Deep(commands.Cog):
     @app_commands.command(name="utmärkelser", description="Awards: damage, farm, support och annat")
     @app_commands.describe(period="Tidsperiod")
     async def awards(self, interaction: discord.Interaction, period: Period = "månad"):
-        awards = stats.awards(period)
-        if not awards:
+        embed = awards_embed(period, f"Awards: {PERIOD_TEXT[period]}")
+        if embed is None:
             await interaction.response.send_message(
                 f"Inga awards än. Antingen har boten inte räknat klart, eller så har ingen minst {stats.MIN_GAMES_RATE} matcher "
                 "under perioden. Boten räknar om varje timme."
             )
             return
-        embed = discord.Embed(title=f"Awards: {PERIOD_TEXT[period]}", color=COLOR)
-        for a in awards:
-            rows = a["rows"]
-            lines = [f"<@{rows[0]['discord_id']}>: **{big(rows[0]['value'], a['fmt'])}** ({rows[0]['matches']} matcher)"]
-            lines += [f"{i}. <@{r['discord_id']}>: {big(r['value'], a['fmt'])}" for i, r in enumerate(rows[1:3], start=2)]
-            embed.add_field(name=a["title"], value="\n".join(lines), inline=True)
-        updated = max(r["updated_at"] for a in awards for r in a["rows"])
-        embed.add_field(name="​", value=f"Uppdaterat <t:{updated}:R>.", inline=False)
-        embed.set_footer(text=f"Snitt per match om inget annat anges. Minst {stats.MIN_GAMES_RATE} matcher krävs.")
         await interaction.response.send_message(embed=embed)
 
     # --- /spelare ---------------------------------------------------------------

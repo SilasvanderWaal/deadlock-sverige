@@ -12,9 +12,10 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+import channels
 import stats
+from cogs.deep import awards_embed
 from cogs.leaderboard import PERIOD_TEXT, Period
-from config import settings
 from embeds import hero_label
 
 log = logging.getLogger(__name__)
@@ -159,22 +160,20 @@ class Reports(commands.Cog):
     async def cog_unload(self):
         self.report_loop.cancel()
 
-    def _channel_id(self) -> int | None:
-        return settings.report_channel_id or settings.match_channel_id
-
     @tasks.loop(minutes=15)
     async def report_loop(self):
-        channel_id = self._channel_id()
-        if not channel_id:
-            return
-        try:
-            channel = self.bot.get_channel(channel_id) or await self.bot.fetch_channel(channel_id)
-            await self._maybe_weekly(channel)
-            await self._maybe_impact(channel)
-        except discord.Forbidden:
-            log.error("Rapporter: saknar behörighet i kanal %s", channel_id)
-        except Exception:
-            log.exception("Rapportjobbet misslyckades")
+        # Varje del för sig, så att en kanal utan behörighet inte stoppar de andra.
+        for kind, jobs in ((channels.REPORTS, (self._maybe_weekly, self._maybe_impact)), (channels.AWARDS, (self._maybe_awards,))):
+            try:
+                channel = await channels.resolve(self.bot, kind)
+                if channel is None:
+                    continue
+                for job in jobs:
+                    await job(channel)
+            except discord.Forbidden:
+                log.error("Rapporter: saknar behörighet i kanal %s (%s)", channels.channel_id(kind), kind)
+            except Exception:
+                log.exception("Rapportjobbet misslyckades (%s)", kind)
 
     @report_loop.before_loop
     async def _before(self):
@@ -191,6 +190,19 @@ class Reports(commands.Cog):
         if embed:
             await channel.send(embed=embed)
         stats.set_meta("weekly_report", key)  # även en tom vecka räknas som avklarad
+
+    async def _maybe_awards(self, channel) -> None:
+        """Veckans awards, måndagar samtidigt som veckorapporten. "vecka" är de senaste sju dygnen."""
+        now = datetime.now(TZ)
+        if now.weekday() != REPORT_WEEKDAY or now.hour < REPORT_HOUR:
+            return
+        key = f"{now.isocalendar().year}-W{now.isocalendar().week:02d}"
+        if stats.get_meta("awards_week") == key:
+            return
+        embed = awards_embed("vecka", "Veckans awards")
+        if embed:
+            await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        stats.set_meta("awards_week", key)  # även en vecka utan awards räknas som avklarad
 
     async def _maybe_impact(self, channel) -> None:
         patch = stats.patch_for_impact()
