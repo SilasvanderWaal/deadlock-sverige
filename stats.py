@@ -249,22 +249,38 @@ def totals(account_id: int, since: int = 0) -> dict:
     return dict(row)
 
 
+def main_heroes(account_id: int, c=None) -> list[dict]:
+    """De tre mains: [{hero_id, games, wins}], ur hela historiken (hero_totals) om den finns, annars ur matches."""
+    if c is None:
+        with db.connect() as c:
+            return main_heroes(account_id, c)
+    heroes = c.execute(  # hela historiken (hero-stats) om vi har den, annars det vi har arkiverat
+        "SELECT hero_id, games, wins FROM hero_totals WHERE account_id = ? "
+        "ORDER BY games DESC, wins DESC, hero_id LIMIT 3",
+        (account_id,),
+    ).fetchall()
+    if not heroes:
+        heroes = c.execute(
+            "SELECT hero_id, COUNT(*) AS games, SUM(won) AS wins FROM matches "
+            "WHERE account_id = ? GROUP BY hero_id ORDER BY games DESC, wins DESC, hero_id LIMIT 3",
+            (account_id,),
+        ).fetchall()
+    return [dict(h) for h in heroes]
+
+
+def all_main_hero_ids() -> set[int]:
+    """Alla länkade medlemmars mains tillsammans: de hero-taggar profilforumet behöver."""
+    with db.connect() as c:
+        accounts = [r["account_id"] for r in c.execute("SELECT account_id FROM members")]
+        return {h["hero_id"] for acc in accounts for h in main_heroes(acc, c)}
+
+
 def profile(account_id: int) -> dict:
     total = totals(account_id)
     with db.connect() as c:
-        heroes = c.execute(  # hela historiken (hero-stats) om vi har den, annars det vi har arkiverat
-            "SELECT hero_id, games, wins FROM hero_totals WHERE account_id = ? "
-            "ORDER BY games DESC, wins DESC, hero_id LIMIT 3",
-            (account_id,),
-        ).fetchall()
-        if not heroes:
-            heroes = c.execute(
-                "SELECT hero_id, COUNT(*) AS games, SUM(won) AS wins FROM matches "
-                "WHERE account_id = ? GROUP BY hero_id ORDER BY games DESC, wins DESC, hero_id LIMIT 3",
-                (account_id,),
-            ).fetchall()
+        heroes = main_heroes(account_id, c)
         rank = c.execute("SELECT badge FROM ranks WHERE account_id = ?", (account_id,)).fetchone()
-    return {"total": total, "streak": streaks(account_id)["current"], "heroes": [dict(h) for h in heroes], "badge": rank["badge"] if rank else None}
+    return {"total": total, "streak": streaks(account_id)["current"], "heroes": heroes, "badge": rank["badge"] if rank else None}
 
 
 def leaderboard(since: int, metric: str = "vinster", direction: str = "högst", limit: int = 10) -> list[dict]:

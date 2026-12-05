@@ -591,6 +591,56 @@ async def test_profile_sync_runs_after_every_new_match():
     assert await profile_sync.sync_member(bot, MagicMock(), member), "ny match ska alltid synka"
 
 
+async def test_full_forum_drops_hero_tags_nobody_mains():
+    """20 taggar fulla av gamla mains: nya mains ska få plats, och taggar som inte är heroes rörs inte."""
+    import discord
+    import profile_sync
+    reset_db()
+    add_members(ALVA, BO)
+    add_match(ALVA, 1, hero=1)   # Alva: Haze
+    add_match(BO, 2, hero=3)     # Bo: Wraith (redan tagg)
+    heroes = {i: f"Hero{i}" for i in range(4, 30)} | {1: "Haze", 3: "Wraith"}
+
+    class Tag:
+        def __init__(self, name):
+            self.name = name
+    old = [Tag(f"Hero{i}") for i in range(4, 22)]               # 18 gamla mains som ingen har längre
+    forum = MagicMock(spec=discord.ForumChannel)
+    forum.available_tags = old + [Tag("Wraith"), Tag("Regler")]  # 20: fullt
+    forum.edit = AsyncMock(side_effect=lambda available_tags, reason: setattr(forum, "available_tags", available_tags))
+    forum.create_tag = AsyncMock(side_effect=lambda name, reason: Tag(name))
+
+    tags, missing = await profile_sync._tags_for(forum, ["Haze"], heroes)
+    assert missing == [] and [t.name for t in tags] == ["Haze"]
+    kept = [t.name for t in forum.edit.call_args.kwargs["available_tags"]]
+    assert kept == ["Wraith", "Regler"], "Bos main och taggen som inte är en hero ska stå kvar"
+
+    forum.edit.reset_mock()
+    await profile_sync._tags_for(forum, ["Haze"], heroes)
+    assert not forum.edit.called, "inget rensas när det inte behövs"
+
+
+async def test_profile_with_missing_tags_is_retried():
+    import profile_sync
+    reset_db()
+    add_members(ALVA)
+    add_match(ALVA, 1)
+    bot = MagicMock()
+    bot.api = FakeAPI({deadlock_api.HEROES_PATH: [{"id": 1, "name": "Haze"}]})
+    member = MagicMock(id=ALVA, display_name="Alva", roles=[])
+    real_post, real_forum = profile_sync._sync_profile_post, profile_sync.settings
+    profile_sync.settings = MagicMock(profile_forum_id=1)
+    try:
+        profile_sync._sync_profile_post = AsyncMock(return_value=("Profilpost: uppdaterad", 77, True))
+        assert await profile_sync.sync_member(bot, MagicMock(), member)
+        assert await profile_sync.sync_member(bot, MagicMock(), member), "saknad tagg: försök igen"
+        profile_sync._sync_profile_post = AsyncMock(return_value=("Profilpost: uppdaterad", 77, False))
+        assert await profile_sync.sync_member(bot, MagicMock(), member)
+        assert await profile_sync.sync_member(bot, MagicMock(), member) == [], "alla taggar på plats: klart"
+    finally:
+        profile_sync._sync_profile_post, profile_sync.settings = real_post, real_forum
+
+
 async def test_feed_loop_syncs_profiles_only_for_members_with_new_matches():
     import profile_sync
     from cogs import live

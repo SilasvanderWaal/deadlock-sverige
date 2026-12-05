@@ -134,7 +134,10 @@ i `deadlock_api.html_to_markdown`; `cogs/patches.py` sparar i tabellen `patches`
 - K/D, winrate och feeder kräver minst 5 matcher i rankningar (`stats.MIN_GAMES_RATE`). Feeder (`stats.gravediggers`,
   hemsidans topplista, rollen) räknar deaths **per match**, aldrig totalt: totalen vinner alltid den som spelar mest.
 - Rank-roller kräver *Manage Roles* och att botens roll ligger över dem. Forum-taggar max 20 per kanal (Discord-gräns),
-  vilket är färre än antalet hjältar: överskott utelämnas medvetet och rapporteras till användaren.
+  vilket är färre än antalet hjältar. När forumet är fullt tar `profile_sync._prune_tags` bort hero-taggar som ingen
+  medlem har som main längre (`stats.all_main_hero_ids`); taggar som inte heter som en hero rörs aldrig. Saknas en
+  tagg ändå sparas inget matchande fingeravtryck, så posten försöks igen vid nästa synk. Höj `"v"` i fingeravtrycket
+  (`sync_member`) när alla poster ska synkas om.
 - Lägg inte till hemligheter i git: `.env` och `data/` är gitignorerade.
 
 ## Kända luckor och nästa steg

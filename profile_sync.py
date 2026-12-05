@@ -46,12 +46,38 @@ async def _sync_rank_role(guild: discord.Guild, member: discord.Member, badge) -
     return f"Rank-roll: {desired.name}"
 
 
-async def _tags_for(forum: discord.ForumChannel, names: list[str]):
-    """Hittar (och skapar vid behov) forumtaggar för hjältenamn. Returnerar (taggar, saknade namn)."""
+def _tag_key(name: str) -> str:
+    return name[:20].lower()  # Discord tar max 20 tecken i ett taggnamn
+
+
+async def _prune_tags(forum: discord.ForumChannel, all_heroes: dict[int, str], wanted: set[str]) -> list:
+    """Tar bort hero-taggar som ingen medlem har som main längre, så att nya mains får plats.
+
+    Rör bara taggar som heter som en hero: andra taggar i forumet är någon annans. Returnerar kvarvarande taggar.
+    """
+    hero_keys = {_tag_key(n) for n in all_heroes.values()}
+    stale = [t for t in forum.available_tags if t.name.lower() in hero_keys and t.name.lower() not in wanted]
+    if not stale:
+        return list(forum.available_tags)
+    keep = [t for t in forum.available_tags if t not in stale]
+    await forum.edit(available_tags=keep, reason="Hero-taggar som ingen har som main längre")
+    log.info("Tog bort forumtaggar som ingen har som main: %s", ", ".join(t.name for t in stale))
+    return keep
+
+
+async def _tags_for(forum: discord.ForumChannel, names: list[str], all_heroes: dict[int, str] | None = None):
+    """Hittar (och skapar vid behov) forumtaggar för hjältenamn. Returnerar (taggar, saknade namn).
+
+    Är forumet fullt (20 taggar) rensas först hero-taggar som ingen medlem längre har som main.
+    """
     known = {t.name.lower(): t for t in forum.available_tags}
+    if all_heroes and len(known) >= MAX_FORUM_TAGS and any(_tag_key(n) not in known for n in names):
+        wanted = {_tag_key(all_heroes[h]) for h in stats.all_main_hero_ids() if h in all_heroes}
+        wanted |= {_tag_key(n) for n in names}
+        known = {t.name.lower(): t for t in await _prune_tags(forum, all_heroes, wanted)}
     tags, missing = [], []
     for name in names:
-        key = name[:20].lower()
+        key = _tag_key(name)
         tag = known.get(key)
         if tag is None and len(known) < MAX_FORUM_TAGS:
             try:
@@ -66,10 +92,10 @@ async def _tags_for(forum: discord.ForumChannel, names: list[str]):
 async def _sync_profile_post(bot, member, p: dict, heroes: dict[int, str]):
     forum = bot.get_channel(settings.profile_forum_id) or await bot.fetch_channel(settings.profile_forum_id)
     if not isinstance(forum, discord.ForumChannel):
-        return "Profilpost: PROFILE_FORUM_ID pekar inte på en forumkanal.", None
+        return "Profilpost: PROFILE_FORUM_ID pekar inte på en forumkanal.", None, False
 
     names = [heroes[h["hero_id"]] for h in p["heroes"] if h["hero_id"] in heroes]
-    tags, missing = await _tags_for(forum, names)
+    tags, missing = await _tags_for(forum, names, heroes)
     embed = profile_embed(member.display_name, member.mention, p, heroes)
     title = member.display_name[:100]
 
@@ -96,7 +122,7 @@ async def _sync_profile_post(bot, member, p: dict, heroes: dict[int, str]):
     note = f"Profilpost: {action}"
     if missing:
         note += f" (saknar tagg för {', '.join(missing)}: forumet har max {MAX_FORUM_TAGS} taggar eller så saknas behörighet)"
-    return note, thread.id
+    return note, thread.id, bool(missing)
 
 
 async def sync_member(bot, guild: discord.Guild, member: discord.Member, force: bool = False) -> list[str]:
@@ -109,7 +135,8 @@ async def sync_member(bot, guild: discord.Guild, member: discord.Member, force: 
     heroes = await bot.api.hero_names()
     # Fingeravtryck av allt profilposten bygger på (matcher, K/D/A, streak, mains, rank, namn): en ny match ändrar
     # det alltid, så posten uppdateras efter varje match men inte i onödan.
-    shown = {"profile": p, "name": member.display_name}
+    # "v" ändras när profilposten byggs på ett nytt sätt, så att alla poster synkas om en gång (2: taggrensning).
+    shown = {"profile": p, "name": member.display_name, "v": 2}
     state = hashlib.sha1(json.dumps(shown, sort_keys=True, default=str).encode()).hexdigest()[:16]
     post = stats.get_profile_post(member.id)
     if not force and post and post["state"] == state:
@@ -128,8 +155,10 @@ async def sync_member(bot, guild: discord.Guild, member: discord.Member, force: 
 
     if settings.profile_forum_id:
         try:
-            note, thread_id = await _sync_profile_post(bot, member, p, heroes)
+            note, thread_id, missing_tags = await _sync_profile_post(bot, member, p, heroes)
             notes.append(note)
+            if missing_tags:
+                state += ":saknar-taggar"  # matchar aldrig: försöker igen vid nästa synk, när en plats kan ha blivit ledig
         except discord.Forbidden:
             ok = False
             notes.append("Profilpost: saknar behörighet i forumkanalen (skicka inlägg, skapa trådar, hantera kanal för taggar).")
