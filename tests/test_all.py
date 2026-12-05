@@ -273,7 +273,7 @@ async def test_feed_includes_stack_members_whose_history_is_late():
     for d in (ALVA, BO, CLEO):
         assert f"<@{d}>" in text, f"{d} saknas i inlägget"
     assert f"<@{DAN}>" not in text
-    assert any(f.name == "Stackens carry" for f in embed.fields)
+    assert any(f.name == "Carry" for f in embed.fields)
 
     # Bos historik kommer senare: samma (match, lag) får inte postas igen
     add_match(BO, 77, team=0, won=1)
@@ -717,7 +717,7 @@ def test_front_page_recent_matches_group_stacks():
     html = page.get_data(as_text=True)
     assert page.status_code == 200 and "/match/700" in html and "Cleo" not in html
     assert html.count('class="feed__carry"') == 2, "carry bara i stackar (match 600 och 601), inte i solomatcherna"
-    assert "Stacken totalt" in html and "Äldre" not in html
+    assert "Ni tillsammans" in html and "Äldre" not in html
     assert client.get("/matcher?sida=9").status_code == 404
     assert client.get("/matcher?sida=skräp").status_code == 200
 

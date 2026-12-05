@@ -115,10 +115,12 @@ i `deadlock_api.html_to_markdown`; `cogs/patches.py` sparar i tabellen `patches`
 
 - Svenska i all användarvänd text, kommentarer och docstrings. Koden (identifierare) är engelska.
   **Engelska gamingord (ägarens beslut 2026-11-28, utvidgat 2026-12-05):** där den svenska översättningen låter
-  konstig används det engelska ordet, även i löptext, i kommandonamn och i rollnamn: feeder, stacks, winrate, hero,
+  konstig används det engelska ordet, även i löptext, i kommandonamn och i rollnamn: feeder, duo, trio, winrate, hero,
   build, deaths, bets, awards, placement, carry, tilt, plus spelets mått (Hero damage, Kill participation,
   Lane creeps ...). Vanliga svenska ord som fungerar (vinster, matcher, lagkamrater, topplista) står kvar. Det heter
-  streak (win/loss streak), aldrig "svit". Gäller både boten och hemsidan.
+  streak (win/loss streak), aldrig "svit". **"Stack" används inte i text (ägarens beslut 2026-12-05)**, det låter
+  konstigt: skriv duo, trio, kvartetten/kvintetten, "spelar ofta med" eller "ni tillsammans". Kommandot heter `/duos`.
+  I koden (identifierare, kommentarer) får stack stå kvar. Gäller både boten och hemsidan.
 - **Tonen är vardaglig, med humor, gärna mörk (ägarens beslut 2026-12-05):** skriv som en kompis i Discord, inte som
   en myndighet. Den tidigare byråkratiska tonen ("styrelsen", "protokoll", "akt", "förbundet", paragrafer, förlust
   som juridiskt ärende) är avskaffad: använd den inte. Ölskämt och galghumor om förluster, deaths och ranktapp är

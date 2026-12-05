@@ -37,7 +37,7 @@
               <tr>
                 <th scope="row">
                   <span class="feed__who">{{ hero_chip(p.hero_id, show_name=false) }}{{ member_name(p) }}
-                    {% if p.account_id == g.carry %}<span class="feed__carry" title="Flest kills + assists i stacken">Carry</span>{% endif %}
+                    {% if p.account_id == g.carry %}<span class="feed__carry" title="Flest kills + assists av er i matchen">Carry</span>{% endif %}
                   </span>
                 </th>
                 <td>{{ p.kills }}/{{ p.deaths }}/{{ p.assists }}</td>
@@ -49,7 +49,7 @@
           {% if g.players|length > 1 %}
             <tfoot>
               <tr>
-                <td>Stacken totalt</td>
+                <td>Ni tillsammans</td>
                 <td>{{ g.team.kills }}/{{ g.team.deaths }}/{{ g.team.assists }}</td>
                 <td></td>
                 <td class="feed__col-spm"></td>

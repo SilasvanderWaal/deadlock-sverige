@@ -31,6 +31,25 @@
     </div>
   </section>
 
+  {% if m.partners %}
+    <section class="panel">
+      <header class="panel__head">
+        <h2>Spelar ofta med</h2>
+        <p class="muted">Medlemmar som spelat i samma lag, med winrate tillsammans.</p>
+      </header>
+      <ul class="partners">
+        {% for p in m.partners %}
+          <li>
+            <a href="{{ url_for('member', account_id=p.account_id) }}">{{ member_name(p) }}</a>
+            <span class="partners__rate">{{ rate(p.winrate, p.rated, " %") }}</span>
+            <span class="partners__meta muted">{{ p.games }} {{ "match" if p.games == 1 else "matcher" }} · {{ p.wins }} V · {{ p.games - p.wins }} F</span>
+            {% if p.rated %}<span class="partners__bar">{{ winbar(p.winrate) }}</span>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
   <div class="columns">
     <section class="panel">
       <header class="panel__head">
@@ -105,23 +124,5 @@
       </ol>
     </section>
   </div>
-
-  {% if m.partners %}
-    <section class="panel">
-      <header class="panel__head">
-        <h2>Stackar med</h2>
-        <p class="muted">Matcher i samma lag som andra härifrån med offentlig statistik.</p>
-      </header>
-      <ul class="partners">
-        {% for p in m.partners %}
-          <li>
-            <a href="{{ url_for('member', account_id=p.account_id) }}">{{ member_name(p) }}</a>
-            <span class="muted">{{ p.games }} matcher · {{ p.wins }} V</span>
-            {{ rate(p.winrate, p.rated, " %") }}
-          </li>
-        {% endfor %}
-      </ul>
-    </section>
-  {% endif %}
 {% endif %}
 {% endblock %}

@@ -35,7 +35,7 @@ stället för att gissa fältnamn.
   inget går mot nätverket.
 - Läs **`CLAUDE.md`**. Den beskriver arkitekturen och reglerna, bland annat:
   - Svenska i all text användare ser, i vardaglig ton med (gärna mörk) humor. Engelska gamingord används där
-    den svenska översättningen låter konstig (feeder, stacks, winrate, hero, build, Hero damage, streak).
+    den svenska översättningen låter konstig (feeder, duo, winrate, hero, build, Hero damage, streak).
   - `stats.py` och `db.py` importerar aldrig `discord` (hemsidan delar dem).
   - Hemsidan läser bara `stats.site_*`, som döljer medlemmar som valt privat.
   - Kommandon läser från databasen; API-anrop görs av bakgrundsjobben.

@@ -1,4 +1,4 @@
-"""Socialt: /lagkamrater och /stacks. Läser bara från databasen."""
+"""Socialt: /lagkamrater och /duos. Läser bara från databasen."""
 from typing import Literal
 
 import discord
@@ -10,7 +10,7 @@ from cogs.leaderboard import PERIOD_TEXT, Period
 
 COLOR = 0x8B0000
 MIN_STACK_GAMES = 3  # stackar spelar mer sällan än enskilda medlemmar: lägre gräns än MIN_GAMES_RATE
-STACK_NAMES = {2: "Duon", 3: "Trion", 4: "4-stacken", 5: "5-stacken", 6: "6-stacken"}
+STACK_NAMES = {2: "Duon", 3: "Trion", 4: "Kvartetten", 5: "Kvintetten", 6: "Sextetten"}
 SIZES = {"duo": 2, "trio": 3, "alla": None}
 
 
@@ -75,7 +75,7 @@ class Social(commands.Cog):
         embed.set_footer(text=f"Bäst och sämst kräver minst {stats.MIN_GAMES_RATE} gemensamma matcher.")
         await interaction.response.send_message(embed=embed)
 
-    @app_commands.command(name="stacks", description="Våra duos och trios: vilka borde köa ihop och vilka inte")
+    @app_commands.command(name="duos", description="Våra duos och trios: vilka borde köa ihop och vilka inte")
     @app_commands.describe(period="Tidsperiod", storlek="Duo, trio eller alla storlekar")
     async def stacks(
         self,
@@ -89,14 +89,14 @@ class Social(commands.Cog):
                 "Ingen har spelat i samma lag under perioden. Alla lider var för sig."
             )
             return
-        embed = discord.Embed(title=f"Stacks: {PERIOD_TEXT[period]}", color=COLOR)
+        embed = discord.Embed(title=f"Duos och trios: {PERIOD_TEXT[period]}", color=COLOR)
 
         def lines(group):
             return "\n".join(f"{stack_label(r['discord_ids'])}: {record(r)}" for r in group)
 
         qualified = [r for r in rows if r["games"] >= MIN_STACK_GAMES]
         if len(qualified) <= 6:
-            # Få stacks: en lista räcker, annars står samma rader i tre fält.
+            # Få grupper: en lista räcker, annars står samma rader i tre fält.
             ranked = sorted(qualified, key=lambda r: (-winrate(r), -r["games"]))
             if ranked:
                 embed.add_field(name="Högst winrate först", value=lines(ranked), inline=False)
@@ -110,7 +110,7 @@ class Social(commands.Cog):
             embed.add_field(name="Lägst winrate", value=lines(bottom), inline=False)
         cursed = min(rows, key=lambda r: r["streak"])
         if cursed["streak"] <= -3:
-            name = STACK_NAMES.get(len(cursed["discord_ids"]), "Stacken")
+            name = STACK_NAMES.get(len(cursed["discord_ids"]), "Gänget")
             embed.description = (
                 f"{name} {stack_label(cursed['discord_ids'])} har förlorat {-cursed['streak']} i rad. "
                 "Kanske dags att testa solo queue ett tag."
@@ -118,7 +118,7 @@ class Social(commands.Cog):
         else:
             blessed = max(rows, key=lambda r: r["streak"])
             if blessed["streak"] >= 3:
-                name = STACK_NAMES.get(len(blessed["discord_ids"]), "Stacken")
+                name = STACK_NAMES.get(len(blessed["discord_ids"]), "Gänget")
                 embed.description = (
                     f"{name} {stack_label(blessed['discord_ids'])} har vunnit {blessed['streak']} i rad. "
                     "Ingen vet hur. Rör ingenting."

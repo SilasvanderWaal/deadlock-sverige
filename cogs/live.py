@@ -96,7 +96,7 @@ def match_embed(group: dict, details: dict | None, heroes: dict[int, str]) -> di
         )
     if len(group["players"]) > 1 and players:
         top = max(group["players"], key=lambda p: players.get(p["account_id"], {}).get("player_damage", 0))
-        embed.add_field(name="Stackens carry", value=f"Mest hero damage: <@{top['discord_id']}>.", inline=False)
+        embed.add_field(name="Carry", value=f"Mest hero damage: <@{top['discord_id']}>.", inline=False)
     footer = f"Match {group['match_id']}"
     if not players:
         footer += " · Detaljstatistik saknades i API:et"

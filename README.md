@@ -13,7 +13,7 @@
 | `/feeder [period]` | Flest deaths per match under perioden (minst 5 matcher) |
 | `/blame [medlem]` | Vems fel förlusten var, med en medskyldig lagkamrat och en slumpad ursäkt |
 | `/lagkamrater [medlem] [period]` | Bästa och sämsta duo-partner på servern, och vanligaste lagkamrater utanför |
-| `/stacks [period] [storlek]` | Serverns duos och trios rangordnade, plus pågående streaks |
+| `/duos [period] [storlek]` | Serverns duos och trios rangordnade, plus pågående streaks |
 | `/hero [hero] [medlem] [period]` | Vem på servern som är bäst på en hero, en person på en hero, eller någons alla heroes |
 | `/utmärkelser [period]` | Awards: mest hero damage, mest damage taken, mest souls, last hits, assists, bosskada, rekordmatcher |
 | `/spelare konto` | Slå upp vem som helst (konto-ID, profil-länk eller Steam-namn): rank, mains och hur det gått mot och med oss |
@@ -181,9 +181,9 @@ med automatisk uppdatering och säkerhetskopiering. Se `deploy/README.md`. Vill 
 databas som boten. Alla länkade medlemmar syns som standard, eftersom statistiken redan är publik i Deadlock API.
 Den som inte vill synas kör `/synlighet läge:privat` och försvinner då helt från sidan, även som lagkamrat.
 
-- Topplistor per period och en sida per medlem (heroes, senaste matcher, stacks).
-- **Senaste matcher** (guldknappen i sidhuvudet, `/matcher`): alla matcher nyast först, 25 per sida. Stackar står i
-  samma ruta med K/D/A, souls, souls per minut och vem som bar. Klicka på en match för alla detaljer.
+- Topplistor per period och en sida per medlem (heroes, senaste matcher, vem man spelar ofta med).
+- **Senaste matcher** (guldknappen i sidhuvudet, `/matcher`): alla matcher nyast först, 25 per sida. Medlemmar som
+  spelade ihop står i samma ruta med K/D/A, souls, souls per minut och vem som bar. Klicka på en match för alla detaljer.
 - Klicka på en match för alla detaljer: souls-skillnad över tid, lagjämförelse, scoreboard
   (Overview, Combat, Accuracy, Economy, Build), vem dödade vem, objectives, soulskällor och köphistorik. Matchen
   hämtas från Deadlock API första gången någon öppnar den och sparas sedan, så hemsidan behöver nå internet.
