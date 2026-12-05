@@ -18,7 +18,7 @@ SECTIONS = (
     ("Patches", "Patch notes"),
     ("MatchData", "Om matchdata"),
 )
-HIDDEN = {"Help", "Changelog"}  # cogs utan kommandon
+HIDDEN = {"Help", "Changelog", "Preview"}  # cogs utan kommandon eller bara med moderatorkommandon
 
 
 def _usage(cmd: app_commands.Command, mention: str) -> str:
@@ -52,7 +52,7 @@ class Help(commands.Cog):
             if not isinstance(cmd, app_commands.Command):
                 continue
             cog = type(cmd.binding).__name__ if cmd.binding else ""
-            if cog in HIDDEN:
+            if cog in HIDDEN or cmd.default_permissions is not None:  # moderatorkommandon visas inte för alla
                 continue
             mention = f"</{cmd.name}:{ids[cmd.name]}>" if cmd.name in ids else f"`/{cmd.name}`"
             groups.setdefault(cog, []).append(f"{_usage(cmd, mention)}\n{cmd.description}")

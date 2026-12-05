@@ -492,6 +492,80 @@ Inledning som inte är en post.
         changelog.load, sys.modules["cogs.changelog"].settings = real_load, real_settings
 
 
+def test_monday_preview_changes_nothing_and_flags_missing_permissions():
+    import channels
+    from datetime import datetime
+    import cogs.preview as preview_module
+    from cogs.economy import Economy
+    from cogs.preview import Preview, batches, next_report
+    from cogs.reports import TZ
+
+    # Nästa utskick: måndag 09:00, eller samma måndag om den inte har passerat
+    assert next_report(datetime(2026, 12, 5, 12, tzinfo=TZ)) == datetime(2026, 12, 7, 9, tzinfo=TZ)
+    assert next_report(datetime(2026, 12, 7, 8, tzinfo=TZ)) == datetime(2026, 12, 7, 9, tzinfo=TZ)
+    assert next_report(datetime(2026, 12, 7, 10, tzinfo=TZ)) == datetime(2026, 12, 14, 9, tzinfo=TZ)
+
+    reset_db()
+    add_members(ALVA, BO)
+    for i in range(6):
+        add_match(ALVA, 900 + i, won=1, kills=10, deaths=1, start=NOW - (i + 1) * HOUR)
+    with db.connect() as c:
+        c.execute("INSERT INTO scoreboard (period, metric, account_id, value, matches, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                  ("vecka", stats.AWARDS[0][0], ACC[ALVA], 12345, 6, NOW))
+    balances = (stats.balance(ALVA), stats.balance(BO))
+
+    ok_perms = MagicMock(send_messages=True, embed_links=True, view_channel=True)
+    no_perms = MagicMock(send_messages=False, embed_links=True, view_channel=True)
+    chans = {2: MagicMock(permissions_for=lambda me: ok_perms), 3: MagicMock(permissions_for=lambda me: no_perms)}
+    chans[2].name, chans[3].name = "rapporter", "awards"
+    guild = MagicMock(roles=[])
+    guild.get_channel.side_effect = lambda cid: chans.get(cid)
+    guild.me.guild_permissions.manage_roles = True
+
+    bot = MagicMock()
+    bot.api = FakeAPI({deadlock_api.HEROES_PATH: [{"id": 1, "name": "Haze"}]})
+    economy = Economy.__new__(Economy)
+    economy.bot = bot
+    bot.get_cog.return_value = economy
+    cog = Preview.__new__(Preview)
+    cog.bot = bot
+    interaction = MagicMock(guild=guild)
+    interaction.response.defer = AsyncMock()
+    interaction.followup.send = AsyncMock()
+
+    original = channels.settings
+    channels.settings = MagicMock(report_channel_id=2, match_channel_id=None, awards_channel_id=3,
+                                  bets_channel_id=None, achievements_channel_id=None)
+    try:
+        asyncio.run(Preview.preview_monday.callback(cog, interaction))
+    finally:
+        channels.settings = original
+
+    sent = [e for call in interaction.followup.send.call_args_list for e in call.kwargs["embeds"]]
+    assert all(call.kwargs["ephemeral"] for call in interaction.followup.send.call_args_list), "bara för den som frågar"
+    head = sent[0].description
+    assert "Det finns saker att fixa" in head and "saknar Send Messages" in head, "awards-kanalen saknar behörighet"
+    assert "(reserv, `BETS_CHANNEL_ID` saknas)" in head
+    titles = [e.title for e in sent]
+    assert "Veckans awards" in titles and "Veckans roller" in titles and any(t and t.startswith("Veckans utmaningar") for t in titles)
+    assert any(e.author.name == "Förhandsvisning · #awards" for e in sent)
+    assert f"<@{ALVA}>" in next(e for e in sent if e.title == "Veckans roller").description
+
+    # Ingenting har hänt på riktigt
+    assert (stats.balance(ALVA), stats.balance(BO)) == balances, "ingen veckopeng"
+    assert stats.get_meta("weekly_report") is None and stats.get_meta("awards_week") is None
+    assert stats.get_meta("roles_week") is None and all(not stats.role_holders(n) for n in stats.ACHIEVEMENT_ROLES)
+    assert not guild.create_role.called
+
+    big = [discord_embed(4000) for _ in range(3)]
+    assert [len(b) for b in batches(big)] == [1, 1, 1], "6000 tecken per meddelande"
+
+
+def discord_embed(chars):
+    import discord
+    return discord.Embed(description="x" * chars)
+
+
 def test_challenges_list_every_member():
     """Regression 2026-11-28: bara de fem med mest framsteg visades."""
     reset_db()

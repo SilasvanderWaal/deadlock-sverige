@@ -64,6 +64,10 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   `CHANGELOG_CHANNEL_ID` efter start; postade rubriker i `meta.changelog_posted`). **Varje ändring som märks för
   medlemmarna får en punkt i en ny eller dagens oposterade post**, i botens vardagliga ton; interna ändringar gör det
   inte. Ändra aldrig en redan postad rubrik (den postas då igen); lägg en ny post överst.
+- `cogs/preview.py`: `/förhandsvisa` (moderatorer, `default_permissions(manage_guild)`, ephemeral) visar måndagens
+  inlägg och kontrollerar kanaler och rollbehörighet. Får aldrig ändra något: anropa inte `rotate_roles`,
+  `pay_allowance` eller `set_meta` därifrån. Kommandon med `default_permissions` visas inte i `/hjälp`, och
+  moderatorkommandon får ingen punkt i `CHANGELOG.md` (ägarens beslut 2026-12-05).
 - `cogs/reports.py`: jobb var 15:e minut. Veckans awards måndagar 09:00 (`meta.awards_week`, `deep.awards_embed`). Veckorapport måndagar 09:00 Europe/Stockholm (`meta.weekly_report` = ISO-vecka,
   så omstarter inte dubblerar), patchpåverkan när en patch är 7–10 dagar gammal (`patches.impact_posted`).
   `rank_history` får en rad per ny badge (baslinje från `ranks` vid `db.init()`) och driver "rankrörelser".
@@ -160,7 +164,8 @@ i `deadlock_api.html_to_markdown`; `cogs/patches.py` sparar i tabellen `patches`
 3. ~~`/synlighet`~~ klart 2026-11-28 (`cogs/members.py`). Hemsidan ska hämta medlemmar via `stats.public_members()`,
    aldrig `all_members()`.
 4. Hemsidan finns (2026-11-28) men har bara körts mot en kopia av databasen, inte i Docker.
-5. Godkända funktionsidéer med prioritet och insats finns i `ROADMAP.md`. Läs den innan du föreslår nya funktioner.
+5. Godkända funktionsidéer med prioritet och insats finns i `ROADMAP.md` (ny 2026-12-05; den förra är helt klar).
+   Läs den innan du föreslår nya funktioner.
 6. "Matcher saknas": kör `scripts/probe.py <konto-id>`. API:et är fullständigt för medlemmarna (kontrollerat med
    `force_refetch`, max 1 anrop/h per IP); det som saknas är nästan alltid Street Brawl, som filtreras medvetet.
 7. "Matcher dröjer": API:et får bara matcher som någon skickar in. Utan ingest-verktyget kan det ta timmar till dygn.

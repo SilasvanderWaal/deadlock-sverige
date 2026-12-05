@@ -13,7 +13,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 # httpx loggar varje förfrågan med hela URL:en på INFO, och Steams ResolveVanityURL har nyckeln i URL:en.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-EXTENSIONS = ("cogs.members", "cogs.leaderboard", "cogs.compare", "cogs.fun", "cogs.patches", "cogs.social", "cogs.live", "cogs.deep", "cogs.reports", "cogs.economy", "cogs.matchdata", "cogs.help", "cogs.changelog")
+EXTENSIONS = ("cogs.members", "cogs.leaderboard", "cogs.compare", "cogs.fun", "cogs.patches", "cogs.social", "cogs.live", "cogs.deep", "cogs.reports", "cogs.economy", "cogs.matchdata", "cogs.help", "cogs.changelog", "cogs.preview")
 
 
 class ForbundTree(discord.app_commands.CommandTree):

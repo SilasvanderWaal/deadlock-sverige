@@ -126,6 +126,10 @@ Varje sorts automatiskt inlägg kan få en egen kanal. Boten behöver *Send Mess
 En kanal som inte är inställd faller tillbaka på `REPORT_CHANNEL_ID`, och sedan på `MATCH_CHANNEL_ID`. Utan någon
 av dem postas inget automatiskt, men kommandona fungerar ändå.
 
+**`/förhandsvisa`** (bara för den som har *Hantera server*) visar vad måndagens inlägg skulle säga och i vilken kanal,
+och kontrollerar att kanalerna finns, att boten får posta där och att den kan dela ut prestationsrollerna. Svaret syns
+bara för dig och ändrar ingenting. Kommandot står inte i `/hjälp`.
+
 ### Patch notes för boten och hemsidan
 
 Nya rubriker i `CHANGELOG.md` postas i `CHANGELOG_CHANNEL_ID` när en ny version startar, äldst först. Första gången

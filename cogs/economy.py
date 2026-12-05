@@ -38,6 +38,11 @@ def week_bounds(now: datetime | None = None) -> tuple[str, int, int]:
     return f"{iso.year}-W{iso.week:02d}", int(monday.timestamp()), int((monday + timedelta(days=7)).timestamp())
 
 
+def role_line(name: str, winner: int | None) -> str:
+    """En rad i "Veckans roller" (används även av förhandsvisningen)."""
+    return f"**{name}**: " + (f"<@{winner}>" if winner else ROLE_VACANT[name])
+
+
 def kr(n: int) -> str:
     return f"{n:,} kr".replace(",", " ")
 
@@ -162,7 +167,7 @@ class Economy(commands.Cog):
                 log.exception("Prestationsroll %s misslyckades", name)
                 problems.append(name)
                 continue
-            lines.append(f"**{name}**: " + (f"<@{winner}>" if winner else ROLE_VACANT[name]))
+            lines.append(role_line(name, winner))
         embed = discord.Embed(title="Veckans roller", description="\n".join(lines), color=GOLD)
         if problems:
             embed.set_footer(text=f"Kunde inte dela ut: {', '.join(problems)}. Boten behöver Manage Roles och en roll ovanför dessa.")
