@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_macros.html" import rate, winbar with context %}
+{% block title %}Heroes{% endblock %}
+{% macro hero_img(h, size) -%}
+  {%- if h.image %}<img class="hero__img" src="{{ h.image }}" alt="" width="{{ size }}" height="{{ size }}">{% else %}<span class="hero__img hero__img--none" aria-hidden="true"></span>{% endif -%}
+{%- endmacro %}
+{% block content %}
+<section class="intro">
+  <p class="eyebrow">{{ periods[period] }}</p>
+  <h1>Vem spelar vad?</h1>
+  <p class="lede">Alla heroes vi har spelat, flest matcher först. Klicka på en för att se vem som mainar den och hur det går.</p>
+</section>
+
+<nav class="tabs" aria-label="Period">
+  {% for key, label in periods.items() %}
+    <a href="{{ url_for('heroes', period=key) }}" {% if key == period %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+
+{% if not played %}
+  <section class="panel empty">
+    <h2>Ingen har spelat något</h2>
+    <p>Inte under den här perioden i alla fall. Testa en längre period, eller spela en match.</p>
+  </section>
+{% else %}
+  <ul class="hero-grid">
+    {% for h in played %}
+      {% set info = hero(h.hero_id) %}
+      <li class="hero-card"{% if info.color %} style="--hero: {{ info.color }}"{% endif %}>
+        {{ hero_img(info, 44) }}
+        <a class="hero-card__name" href="{{ hero_url(h.hero_id) }}">{{ info.name }}</a>
+        <span class="hero-card__rate">{{ rate(h.winrate, h.rated, " %") }}</span>
+        <span class="hero-card__meta muted">{{ h.games }} {{ "match" if h.games == 1 else "matcher" }} · {{ h.players }} spelare</span>
+        {% if h.rated %}{{ winbar(h.winrate) }}{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+{% endif %}
+
+{% if unplayed %}
+  <section class="panel" style="margin-top: 1.5rem">
+    <header class="panel__head">
+      <h2>Ingen har rört dessa</h2>
+      <p class="muted">{{ periods[period] }}. Kanske av en anledning.</p>
+    </header>
+    <ul class="hero-grid hero-grid--unplayed">
+      {% for h in unplayed %}
+        <li class="hero-card"{% if h.color %} style="--hero: {{ h.color }}"{% endif %}>
+          {{ hero_img(h, 32) }}
+          <a class="hero-card__name" href="{{ hero_url(h.hero_id) }}">{{ h.name }}</a>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+{% endblock %}

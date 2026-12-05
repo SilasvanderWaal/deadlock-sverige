@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "_macros.html" import rate, winbar with context %}
+{% block title %}{{ info.name }}{% endblock %}
+{% block content %}
+<section class="intro intro--member">
+  <div class="intro--hero"{% if info.color %} style="--hero: {{ info.color }}"{% endif %}>
+    {% if info.image %}<img class="hero__img" src="{{ info.image }}" alt="" width="88" height="88">{% endif %}
+    <div>
+      <p class="eyebrow">Hero · {{ periods[period] }}</p>
+      <h1>{{ info.name }}</h1>
+    </div>
+  </div>
+  <a class="back" href="{{ url_for('heroes', period=period) }}">Alla heroes</a>
+</section>
+
+<nav class="tabs" aria-label="Period">
+  {% for key, label in periods.items() %}
+    <a href="{{ url_for('hero', slug=request.view_args.slug, period=key) }}" {% if key == period %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+
+{% if not players %}
+  <section class="panel empty">
+    <h2>Ingen här spelar {{ info.name }}</h2>
+    <p>I alla fall inte {{ periods[period]|lower }}. Någon borde testa. Eller inte.</p>
+  </section>
+{% else %}
+  <section class="tiles" aria-label="Sammanfattning">
+    <div class="tile"><span class="tile__label">Matcher</span><span class="tile__value">{{ total.games }}</span><span class="tile__note">{{ total.wins }} V · {{ total.losses }} F</span></div>
+    <div class="tile"><span class="tile__label">Winrate</span><span class="tile__value">{{ rate(total.winrate, total.rated, " %") }}</span>{{ winbar(total.winrate) }}</div>
+    <div class="tile"><span class="tile__label">K/D</span><span class="tile__value">{{ "%.2f"|format(total.kd) }}</span><span class="tile__note">{{ total.kills }}/{{ total.deaths }}/{{ total.assists }}</span></div>
+    <div class="tile"><span class="tile__label">Spelare</span><span class="tile__value">{{ players|length }}</span><span class="tile__note">{{ member_name(players[0]) }} flest</span></div>
+  </section>
+
+  <div class="columns">
+    <section class="panel">
+      <header class="panel__head">
+        <h2>Vem spelar {{ info.name }}</h2>
+        <p class="muted">Flest matcher först. Winrate och K/D från {{ min_games }} matcher.</p>
+      </header>
+      <div class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Spelare</th>
+              <th scope="col" class="num">Matcher</th>
+              <th scope="col">Winrate</th>
+              <th scope="col" class="num">K/D</th>
+              <th scope="col">Senast</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in players %}
+              <tr>
+                <th scope="row"><a href="{{ url_for('member', account_id=p.account_id) }}">{{ member_name(p) }}</a></th>
+                <td class="num">{{ p.games }}</td>
+                <td class="cell-win"><span class="cell-win__inner">{{ rate(p.winrate, p.rated, " %") }} {% if p.rated %}{{ winbar(p.winrate) }}{% endif %}</span></td>
+                <td class="num">{{ rate("%.2f"|format(p.kd), p.rated) }}</td>
+                <td class="muted">{{ p.last_played|rel_time }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <header class="panel__head">
+        <h2>Senaste matcherna</h2>
+        <p class="muted">Med {{ info.name }}. Klicka för hela matchen.</p>
+      </header>
+      <ol class="matches">
+        {% for g in recent %}
+          <li class="match {{ 'match--win' if g.won else 'match--loss' }}">
+            <a class="match__link" href="{{ url_for('match', match_id=g.match_id) }}"><span class="sr-only">Öppna match {{ g.match_id }}</span></a>
+            <span class="match__result"><span aria-hidden="true">{{ 'V' if g.won else 'F' }}</span><span class="sr-only">{{ 'Vinst' if g.won else 'Förlust' }}</span></span>
+            <span class="match__who">{{ member_name(g) }}</span>
+            <span class="match__kda">{{ g.kills }}/{{ g.deaths }}/{{ g.assists }}</span>
+            <span class="match__meta muted">{{ mode_name(g.match_mode) }} · {{ g.duration_s|clock }} · {{ (g.start_time + g.duration_s)|rel_time }}</span>
+          </li>
+        {% endfor %}
+      </ol>
+    </section>
+  </div>
+{% endif %}
+{% endblock %}

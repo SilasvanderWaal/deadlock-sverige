@@ -4,6 +4,12 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
+## 2026-12-05: Heroes på hemsidan
+
+- Ny sida **Heroes** på hemsidan: alla heroes ni har spelat, med winrate och hur många som spelar dem. Längst ner de ingen har rört, av goda skäl.
+- Varje hero har en egen sida med vem som spelar den, hur det går och de senaste matcherna.
+- Klicka på en hero-ikon var som helst på hemsidan för att komma dit.
+
 ## 2026-12-05: Mains i forumtitlarna
 
 - Profilforumet fick slut på taggar vid tio medlemmar. Nu står alla tre mains i titeln, till exempel "Delta · Bebop, Seven, Venator". Sök på en hero i forumet för att hitta alla som spelar den.

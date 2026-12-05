@@ -871,6 +871,37 @@ def test_front_page_recent_matches_group_stacks():
     assert client.get("/matcher?sida=skräp").status_code == 200
 
 
+def test_hero_pages():
+    """setup_site: Alva, Bo och Cleo (privat) har spelat Haze (600) och hero 2 (601)."""
+    setup_site()
+    with db.connect() as c:
+        c.execute("INSERT INTO heroes (hero_id, name, image, color) VALUES (2, 'Mo & Krill', NULL, NULL)")
+        c.execute("INSERT INTO heroes (hero_id, name, image, color) VALUES (3, 'Wraith', NULL, NULL)")
+    from web.app import hero_slug
+    assert hero_slug("Mo & Krill") == "mo-krill" and hero_slug("Haze") == "haze"
+
+    played = {h["hero_id"]: h for h in stats.site_heroes()}
+    assert played[1]["players"] == 2 and played[1]["games"] == 2, "Cleo är privat och räknas inte"
+    data = stats.site_hero(1)
+    assert sorted(p["account_id"] for p in data["players"]) == [ACC[ALVA], ACC[BO]]
+    assert {g["account_id"] for g in data["recent"]} == {ACC[ALVA], ACC[BO]}
+
+    client = site_client()
+    overview = client.get("/heroes").get_data(as_text=True)
+    assert "/hero/haze" in overview and "/hero/mo-krill" in overview
+    assert "Ingen har rört dessa" in overview and "Wraith" in overview
+    page = client.get("/hero/haze")
+    html = page.get_data(as_text=True)
+    assert page.status_code == 200 and "Alva Akt" in html and "Bo Byrå" in html and "Cleo" not in html
+    assert "/match/600" in html
+    assert client.get("/hero/1").status_code == 301 and client.get("/hero/1").headers["Location"].endswith("/hero/haze")
+    assert client.get("/hero/finns-inte").status_code == 404
+    assert "Ingen här spelar Wraith" in client.get("/hero/wraith").get_data(as_text=True)
+    member = client.get(f"/medlem/{ACC[ALVA]}").get_data(as_text=True)
+    assert 'class="hero hero--link" href="/hero/haze"' in member, "hero-ikonerna länkar till heroens sida"
+    assert 'href="/heroes"' in member, "Heroes i menyn"
+
+
 def test_site_hides_members_who_chose_private():
     setup_site()
     assert sorted(m["account_id"] for m in stats.site_members()) == [ACC[ALVA], ACC[BO]]

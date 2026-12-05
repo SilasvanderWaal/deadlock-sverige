@@ -6,12 +6,14 @@
   </span>
 {%- endmacro %}
 
-{% macro hero_chip(hero_id, show_name=true) -%}
+{% macro hero_chip(hero_id, show_name=true, link=true, size=32) -%}
+  {#- Länkar till heroens sida. Ligger ovanpå radlänkar (.match__link), så ikonen leder till heroen och resten av raden till matchen. -#}
   {%- set h = hero(hero_id) -%}
-  <span class="hero"{% if h.color %} style="--hero: {{ h.color }}"{% endif %}>
-    {%- if h.image %}<img class="hero__img" src="{{ h.image }}" alt="" width="32" height="32">{% else %}<span class="hero__img hero__img--none" aria-hidden="true"></span>{% endif -%}
+  {%- set href = hero_url(hero_id) if link else none -%}
+  <{{ 'a' if href else 'span' }} class="hero{{ ' hero--link' if href }}"{% if href %} href="{{ href }}"{% if not show_name %} title="{{ h.name }}"{% endif %}{% endif %}{% if h.color %} style="--hero: {{ h.color }}"{% endif %}>
+    {%- if h.image %}<img class="hero__img" src="{{ h.image }}" alt="{{ '' if show_name else h.name }}" width="{{ size }}" height="{{ size }}">{% else %}<span class="hero__img hero__img--none" aria-hidden="true"></span>{% endif -%}
     {%- if show_name %}<span class="hero__name">{{ h.name }}</span>{% endif -%}
-  </span>
+  </{{ 'a' if href else 'span' }}>
 {%- endmacro %}
 
 {% macro rate(value, rated, suffix="") -%}

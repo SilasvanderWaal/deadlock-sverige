@@ -1226,6 +1226,45 @@ def site_recent_matches(limit: int = 8, offset: int = 0) -> list[dict]:
     return out
 
 
+def site_heroes(since: int = 0) -> list[dict]:
+    """Heroes som offentliga medlemmar spelat under perioden: [{hero_id, games, wins, kills, deaths, assists,
+    players}], flest matcher först."""
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT m.hero_id, COUNT(*) AS games, SUM(m.won) AS wins, SUM(m.kills) AS kills, SUM(m.deaths) AS deaths, "
+            "SUM(m.assists) AS assists, COUNT(DISTINCT m.account_id) AS players "
+            "FROM matches m JOIN members mem ON mem.account_id = m.account_id AND mem.public_stats = 1 "
+            "WHERE m.start_time >= ? AND m.hero_id IS NOT NULL GROUP BY m.hero_id ORDER BY games DESC, wins DESC",
+            (since,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def site_hero(hero_id: int, since: int = 0, recent: int = 15) -> dict:
+    """En heros sida: offentliga medlemmar som spelat den (flest matcher först) och de senaste matcherna med den.
+
+    {players: [{account_id, name, games, wins, kills, deaths, assists, last_played}],
+     recent: [{match_id, start_time, duration_s, match_mode, won, account_id, name, kills, deaths, assists}]}
+    """
+    with db.connect() as c:
+        players = c.execute(
+            "SELECT mem.account_id, mem.display_name AS name, COUNT(*) AS games, SUM(m.won) AS wins, "
+            "SUM(m.kills) AS kills, SUM(m.deaths) AS deaths, SUM(m.assists) AS assists, "
+            "MAX(m.start_time + m.duration_s) AS last_played "
+            "FROM matches m JOIN members mem ON mem.account_id = m.account_id AND mem.public_stats = 1 "
+            "WHERE m.hero_id = ? AND m.start_time >= ? GROUP BY m.account_id ORDER BY games DESC, wins DESC",
+            (hero_id, since),
+        ).fetchall()
+        matches = c.execute(
+            "SELECT m.match_id, m.start_time, m.duration_s, m.match_mode, m.won, m.account_id, "
+            "mem.display_name AS name, m.kills, m.deaths, m.assists "
+            "FROM matches m JOIN members mem ON mem.account_id = m.account_id AND mem.public_stats = 1 "
+            "WHERE m.hero_id = ? AND m.start_time >= ? ORDER BY m.start_time DESC, m.match_id DESC LIMIT ?",
+            (hero_id, since, recent),
+        ).fetchall()
+    return {"players": [dict(r) for r in players], "recent": [dict(r) for r in matches]}
+
+
 def site_member(account_id: int) -> dict | None:
     """En offentlig medlems akt, eller None om medlemmen inte finns eller valt privat."""
     with db.connect() as c:

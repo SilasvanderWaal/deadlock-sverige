@@ -29,7 +29,9 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   `stats.hero_catalog()`, som filtrerar på `members.public_stats = 1` i SQL. Använd aldrig `all_members()`, rankningar
   eller stackfunktioner där. Sekretessbelagd och obefintlig akt ger samma 404. Tema: Deadlocks rökiga art déco i
   marinblått och guld, mörkt läge som standard. Namn kommer från `members.display_name` (sparas vid profilsynk),
-  hjältar från tabellen `heroes` (`stats.refresh_heroes`, en gång per dygn).
+  hjältar från tabellen `heroes` (`stats.refresh_heroes`, en gång per dygn). Hero-sidor: `/heroes` och `/hero/<slug>`
+  (`app.hero_slug(namn)`, ID omdirigeras), ur `stats.site_heroes`/`site_hero`; makrot `hero_chip` länkar dit
+  (`link=false` stänger av) och ligger ovanför radlänkar med `z-index`.
   Matchsidan `/match/<id>` (`web/match_view.py` gör om data till vy) finns bara för matcher där en samtyckt medlem
   spelade (`stats.site_match`), så den kan inte användas för godtyckliga uppslag. Första besöket hämtar
   `DeadlockAPI.match_inspect` (~0,6 MB kvot, ~45 kB sparat i `match_cache`); saknas matchen i API:et cachas inget.

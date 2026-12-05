@@ -194,6 +194,8 @@ databas som boten. Alla länkade medlemmar syns som standard, eftersom statistik
 Den som inte vill synas kör `/synlighet läge:privat` och försvinner då helt från sidan, även som lagkamrat.
 
 - Topplistor per period och en sida per medlem (heroes, senaste matcher, vem man spelar ofta med).
+- **Heroes** (`/heroes`): alla heroes ni spelat med winrate, och en sida per hero (`/hero/haze`) med vem som spelar
+  den och senaste matcherna. Hero-ikonerna på hela sidan länkar dit.
 - **Senaste matcher** (guldknappen i sidhuvudet, `/matcher`): alla matcher nyast först, 25 per sida. Medlemmar som
   spelade ihop står i samma ruta med K/D/A, souls, souls per minut och vem som bar. Klicka på en match för alla detaljer.
 - Klicka på en match för alla detaljer: souls-skillnad över tid, lagjämförelse, scoreboard

@@ -11,7 +11,7 @@ Måndag 09:00 postas veckorapporten, veckans awards, prestationsrollerna och vec
 sin kanal. Ett moderatorkommando visar exakt vad som skulle postas och var, bara för den som frågar, och kontrollerar
 att kanalerna finns och att boten har behörighet. Ändrar ingenting. Hör inte hemma i patch notes (bara för admins).
 
-## 2. En sida per hero på hemsidan (S)
+## 2. En sida per hero på hemsidan (S) ✔ (`/heroes`, `/hero/<namn>`)
 
 `/hero/<namn>`: vilka på servern som spelar heroen, deras winrate och K/D med den, och senaste matcherna. Länkas
 från hero-ikonerna på resten av hemsidan. Webbversionen av forumtaggarna, utan Discords gräns på 20. All data finns

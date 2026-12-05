@@ -13,6 +13,7 @@ Drift:      gunicorn -b 0.0.0.0:8000 web.app:app   (se docker-compose.yml)
 """
 import asyncio
 import logging
+import re
 import sys
 import time
 from pathlib import Path
@@ -46,6 +47,11 @@ def rel_time(ts: int | None, now: int | None = None) -> str:
 
 
 MATCHES_PER_PAGE = 25
+
+
+def hero_slug(name: str) -> str:
+    """"Mo & Krill" -> "mo-krill": heroes adresseras med namn på hemsidan, inte med API:ets ID."""
+    return re.sub(r"[^0-9a-zåäö]+", "-", name.lower()).strip("-")
 
 
 def match_row(g: dict) -> dict:
@@ -152,6 +158,7 @@ def create_app() -> Flask:
             "rank_label": stats.rank_label,
             "rank_image": rank_image_url,
             "hero": lambda hid: heroes.get(hid) or {"name": f"Hero #{hid}", "image": None, "color": None},
+            "hero_url": lambda hid: url_for("hero", slug=hero_slug(heroes[hid]["name"])) if hid in heroes else None,
             "mode_name": lambda m: MATCH_MODE_NAMES.get(m, "Match"),
             "member_name": lambda m: m.get("name") or "Namnlös spelare",
             "min_games": stats.MIN_GAMES_RATE,
@@ -176,6 +183,34 @@ def create_app() -> Flask:
         if page > 1 and not games:
             abort(404)
         return render_template("matches.html", games=games, page=page, has_next=len(rows) > MATCHES_PER_PAGE)
+
+    @app.get("/heroes")
+    def heroes():
+        period = request.args.get("period", "totalt")
+        if period not in PERIODS:
+            period = "totalt"
+        catalog = stats.hero_catalog()
+        played = [rates(h) for h in stats.site_heroes(stats.since_ts(period)) if h["hero_id"] in catalog]
+        seen = {h["hero_id"] for h in played}
+        unplayed = sorted((h for h in catalog.values() if h["hero_id"] not in seen), key=lambda h: h["name"])
+        return render_template("heroes.html", played=played, unplayed=unplayed, period=period, periods=PERIODS)
+
+    @app.get("/hero/<slug>")
+    def hero(slug: str):
+        catalog = stats.hero_catalog()
+        if slug.isdigit() and int(slug) in catalog:  # gamla eller handskrivna länkar med ID
+            return redirect(url_for("hero", slug=hero_slug(catalog[int(slug)]["name"])), 301)
+        info = next((h for h in catalog.values() if hero_slug(h["name"]) == slug), None)
+        if info is None:
+            abort(404)
+        period = request.args.get("period", "totalt")
+        if period not in PERIODS:
+            period = "totalt"
+        data = stats.site_hero(info["hero_id"], stats.since_ts(period))
+        players = [rates(p) for p in data["players"]]
+        total = rates({k: sum(p[k] for p in players) for k in ("games", "wins", "kills", "deaths", "assists")})
+        return render_template("hero.html", info=info, players=players, recent=data["recent"], total=total,
+                               period=period, periods=PERIODS)
 
     @app.get("/medlem/<int:account_id>")
     def member(account_id: int):
