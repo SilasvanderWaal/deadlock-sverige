@@ -4,6 +4,11 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
+## 2026-12-05: Mains i forumtitlarna
+
+- Profilforumet fick slut på taggar vid tio medlemmar. Nu står alla tre mains i titeln, till exempel "Delta · Bebop, Seven, Venator". Sök på en hero i forumet för att hitta alla som spelar den.
+- Bara första main är tagg, så filtret i forumet fungerar igen.
+
 ## 2026-12-05: Fiender med namn, ny matchsida och mindre byråkrati
 
 - Boten har slutat låta som Skatteverket. Samma statistik, mer galghumor.

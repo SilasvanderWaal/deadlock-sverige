@@ -48,7 +48,8 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
 - **Stackar och duos:** samma `match_id` räcker inte, medlemmar kan ha spelat mot varandra. Jämför alltid även
   `matches.team`. Duo- och stackstatistik räknas ur vår egen `matches` (komplett historik); `mate-stats` används bara
   för lagkamrater utanför förbundet.
-- `profile_sync.py`: rank-roll (en per rank, skapas vid behov) och foruminlägg per medlem med de tre mains som taggar.
+- `profile_sync.py`: rank-roll (en per rank, skapas vid behov) och foruminlägg per medlem: alla tre mains i
+  trådens titel (`post_title`, sökbart i forumet), bara första main som tagg (`TAGGED_MAINS`).
 - `embeds.py`: delad presentation av en medlems akt. `cogs/`: slash-kommandon (members, leaderboard, compare, fun).
 - Kommandon läser bara från databasen. Ett bakgrundsjobb (`cogs/members.py`, `REFRESH_MINUTES`, standard 60)
   hämtar data: rank + hjältestatistik i batch (två anrop för hela gruppen), matchhistorik per medlem.
@@ -140,8 +141,10 @@ i `deadlock_api.html_to_markdown`; `cogs/patches.py` sparar i tabellen `patches`
 - K/D, winrate och feeder kräver minst 5 matcher i rankningar (`stats.MIN_GAMES_RATE`). Feeder (`stats.gravediggers`,
   hemsidans topplista, rollen) räknar deaths **per match**, aldrig totalt: totalen vinner alltid den som spelar mest.
 - Rank-roller kräver *Manage Roles* och att botens roll ligger över dem. Forum-taggar max 20 per kanal (Discord-gräns),
-  vilket är färre än antalet hjältar. När forumet är fullt tar `profile_sync._prune_tags` bort hero-taggar som ingen
-  medlem har som main längre (`stats.all_main_hero_ids`); taggar som inte heter som en hero rörs aldrig. Saknas en
+  vilket är färre än antalet hjältar. Tre taggar per medlem tog slut redan vid tio medlemmar (2026-12-05), så bara
+  första main taggas och alla mains står i titeln (**ägarens beslut 2026-12-05**). `profile_sync._prune_tags` tar vid
+  varje synk bort hero-taggar som ingen har som första main (`stats.all_main_hero_ids(top=1)`); taggar som inte heter
+  som en hero rörs aldrig. Saknas en
   tagg ändå sparas inget matchande fingeravtryck, så posten försöks igen vid nästa synk. Höj `"v"` i fingeravtrycket
   (`sync_member`) när alla poster ska synkas om.
 - Lägg inte till hemligheter i git: `.env` och `data/` är gitignorerade.

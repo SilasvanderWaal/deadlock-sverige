@@ -662,6 +662,39 @@ async def test_full_forum_drops_hero_tags_nobody_mains():
     assert not forum.edit.called, "inget rensas när det inte behövs"
 
 
+def test_profile_post_title_lists_all_mains():
+    import profile_sync
+    assert profile_sync.post_title("Delta", ["Bebop", "Seven", "Venator"]) == "Delta · Bebop, Seven, Venator"
+    assert profile_sync.post_title("Delta", []) == "Delta"
+    long = profile_sync.post_title("x" * 120, ["Bebop", "Seven", "Venator"])
+    assert len(long) <= 100 and long.startswith("x" * 60 + " · Bebop"), "namnet kortas, inte första main"
+
+
+async def test_only_first_main_is_tagged_and_other_hero_tags_go():
+    """Tio medlemmar med tre mains var tog slut på 20 taggar: bara första main taggas, resten står i titeln."""
+    import discord
+    import profile_sync
+    reset_db()
+    add_members(ALVA, BO)
+    for i, hero in enumerate((1, 1, 2, 3)):  # Alva: Haze (2), Lash, Wraith
+        add_match(ALVA, 10 + i, hero=hero)
+    add_match(BO, 20, hero=2)                # Bo: Lash
+    heroes = {1: "Haze", 2: "Lash", 3: "Wraith"}
+
+    class Tag:
+        def __init__(self, name):
+            self.name = name
+    forum = MagicMock(spec=discord.ForumChannel)
+    forum.available_tags = [Tag("Haze"), Tag("Lash"), Tag("Wraith"), Tag("Regler")]
+    forum.edit = AsyncMock(side_effect=lambda available_tags, reason: setattr(forum, "available_tags", available_tags))
+    forum.create_tag = AsyncMock(side_effect=lambda name, reason: Tag(name))
+
+    tags, missing = await profile_sync._tags_for(forum, ["Haze"], heroes)
+    assert [t.name for t in tags] == ["Haze"] and missing == []
+    assert [t.name for t in forum.available_tags] == ["Haze", "Lash", "Regler"], \
+        "Wraith är bara Alvas tredje main: bort. Lash är Bos första: kvar. Regler är ingen hero: kvar."
+
+
 async def test_profile_with_missing_tags_is_retried():
     import profile_sync
     reset_db()

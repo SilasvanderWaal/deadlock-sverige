@@ -268,11 +268,11 @@ def main_heroes(account_id: int, c=None) -> list[dict]:
     return [dict(h) for h in heroes]
 
 
-def all_main_hero_ids() -> set[int]:
-    """Alla länkade medlemmars mains tillsammans: de hero-taggar profilforumet behöver."""
+def all_main_hero_ids(top: int = 3) -> set[int]:
+    """De `top` första mains för alla länkade medlemmar tillsammans. Profilforumet taggar bara första main (top=1)."""
     with db.connect() as c:
         accounts = [r["account_id"] for r in c.execute("SELECT account_id FROM members")]
-        return {h["hero_id"] for acc in accounts for h in main_heroes(acc, c)}
+        return {h["hero_id"] for acc in accounts for h in main_heroes(acc, c)[:top]}
 
 
 def profile(account_id: int) -> dict:

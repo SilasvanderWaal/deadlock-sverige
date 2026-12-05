@@ -1,8 +1,8 @@
 """Synkar en medlems Discord-profil mot deras Deadlock-data.
 
 * Rank-badge: en roll per rank-nivå (skapas vid behov), och bara en åt gången.
-* Profilpost: ett foruminlägg per medlem i PROFILE_FORUM_ID med rank, statistik och
-  de tre mains som forumtaggar.
+* Profilpost: ett foruminlägg per medlem i PROFILE_FORUM_ID med rank och statistik. Alla tre mains står i
+  trådens titel (forumets sök hittar dem, utan gräns), och första main är forumtagg (Discord tillåter 20 taggar).
 """
 import hashlib
 import json
@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 RANK_COLORS = [0x6A3E1E, 0x882355, 0x5C6DAB, 0x719C47, 0xDDA326, 0xEE4F57,
                0xB47FEB, 0x955138, 0x7C7C7C, 0xC39751, 0x5CE9A9]
 MAX_FORUM_TAGS = 20  # Discords gräns per forumkanal
+TAGGED_MAINS = 1  # bara första main blir tagg: tre per medlem tog slut på 20 platser redan vid tio medlemmar
 
 
 async def _ensure_role(guild: discord.Guild, tier: int) -> discord.Role:
@@ -68,13 +69,15 @@ async def _prune_tags(forum: discord.ForumChannel, all_heroes: dict[int, str], w
 async def _tags_for(forum: discord.ForumChannel, names: list[str], all_heroes: dict[int, str] | None = None):
     """Hittar (och skapar vid behov) forumtaggar för hjältenamn. Returnerar (taggar, saknade namn).
 
-    Är forumet fullt (20 taggar) rensas först hero-taggar som ingen medlem längre har som main.
+    Först rensas hero-taggar som ingen medlem har som första main, så att forumets filter bara visar taggar med
+    inlägg och nya mains alltid får plats. Rensningen ändrar bara forumet när det finns något att ta bort.
     """
-    known = {t.name.lower(): t for t in forum.available_tags}
-    if all_heroes and len(known) >= MAX_FORUM_TAGS and any(_tag_key(n) not in known for n in names):
-        wanted = {_tag_key(all_heroes[h]) for h in stats.all_main_hero_ids() if h in all_heroes}
+    if all_heroes:
+        wanted = {_tag_key(all_heroes[h]) for h in stats.all_main_hero_ids(top=TAGGED_MAINS) if h in all_heroes}
         wanted |= {_tag_key(n) for n in names}
         known = {t.name.lower(): t for t in await _prune_tags(forum, all_heroes, wanted)}
+    else:
+        known = {t.name.lower(): t for t in forum.available_tags}
     tags, missing = [], []
     for name in names:
         key = _tag_key(name)
@@ -89,15 +92,27 @@ async def _tags_for(forum: discord.ForumChannel, names: list[str], all_heroes: d
     return tags, missing
 
 
+def post_title(display_name: str, mains: list[str]) -> str:
+    """"Delta · Bebop, Seven, Venator": mains i titeln går att söka på i forumet. Max 100 tecken (Discord)."""
+    if not mains:
+        return display_name[:100]
+    name = display_name[:60]  # namnet kortas hellre än att mains försvinner
+    title = f"{name} · {', '.join(mains)}"
+    while len(title) > 100 and len(mains) > 1:
+        mains = mains[:-1]
+        title = f"{name} · {', '.join(mains)}"
+    return title[:100]
+
+
 async def _sync_profile_post(bot, member, p: dict, heroes: dict[int, str]):
     forum = bot.get_channel(settings.profile_forum_id) or await bot.fetch_channel(settings.profile_forum_id)
     if not isinstance(forum, discord.ForumChannel):
         return "Profilpost: PROFILE_FORUM_ID pekar inte på en forumkanal.", None, False
 
     names = [heroes[h["hero_id"]] for h in p["heroes"] if h["hero_id"] in heroes]
-    tags, missing = await _tags_for(forum, names, heroes)
+    tags, missing = await _tags_for(forum, names[:TAGGED_MAINS], heroes)
     embed = profile_embed(member.display_name, member.mention, p, heroes)
-    title = member.display_name[:100]
+    title = post_title(member.display_name, names)
 
     thread = None
     post = stats.get_profile_post(member.id)
@@ -135,8 +150,9 @@ async def sync_member(bot, guild: discord.Guild, member: discord.Member, force: 
     heroes = await bot.api.hero_names()
     # Fingeravtryck av allt profilposten bygger på (matcher, K/D/A, streak, mains, rank, namn): en ny match ändrar
     # det alltid, så posten uppdateras efter varje match men inte i onödan.
-    # "v" ändras när profilposten byggs på ett nytt sätt, så att alla poster synkas om en gång (2: taggrensning).
-    shown = {"profile": p, "name": member.display_name, "v": 2}
+    # "v" ändras när profilposten byggs på ett nytt sätt, så att alla poster synkas om en gång
+    # (2: taggrensning, 3: mains i titeln och bara första main som tagg).
+    shown = {"profile": p, "name": member.display_name, "v": 3}
     state = hashlib.sha1(json.dumps(shown, sort_keys=True, default=str).encode()).hexdigest()[:16]
     post = stats.get_profile_post(member.id)
     if not force and post and post["state"] == state:

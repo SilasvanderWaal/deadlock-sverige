@@ -57,7 +57,7 @@ Två saker måste stämma:
   annars får den inte dela ut dem.
 - Rollikoner (`display_icon`) kräver serverboost nivå 2. Utan det blir badgen en färgad roll.
 
-## 3. Profilposter med main-taggar (valfritt)
+## 3. Profilposter med mains (valfritt)
 
 1. Skapa en **forumkanal** (t.ex. `#spelarprofiler`).
 2. Högerklicka på kanalen → Kopiera kanal-ID → `PROFILE_FORUM_ID` i `.env`.
@@ -65,9 +65,10 @@ Två saker måste stämma:
    (behövs för att skapa taggar automatiskt). Utan Manage Channel får du skapa taggarna
    (hjältens namn, exakt stavning) själv.
 
-Boten gör ett inlägg per medlem med rank, statistik och de tre mest spelade hjältarna som
-taggar. Taggar skapas vid behov. **Discord tillåter max 20 taggar per forum**, och Deadlock har fler
-hjältar än så. Taggar för hjältar som inte ryms utelämnas (boten säger till i svaret på `/länka`).
+Boten gör ett inlägg per medlem med rank och statistik. De tre mest spelade heroes står i titeln, till exempel
+`Delta · Bebop, Seven, Venator`, så forumets sökfält hittar alla som spelar en viss hero. Första main blir också
+tagg, så att forumet går att filtrera med ett klick. **Discord tillåter max 20 taggar per forum**, därför bara en per
+medlem. Taggar för heroes som ingen längre har som första main tas bort automatiskt. Andra taggar rörs inte.
 
 ## 3b. Patchnoter (valfritt)
 
