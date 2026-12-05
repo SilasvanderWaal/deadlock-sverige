@@ -86,7 +86,7 @@ class Economy(commands.Cog):
             if b["status"] == "won":
                 lines.append(f"{head}. Det blev {stat}. Du vinner **{kr(b['payout'])}**.")
             else:
-                lines.append(f"{head}. Det blev {stat}. RIP pengarna.")
+                lines.append(f"{head}. Det blev {stat}. The house always wins!")
         embed = discord.Embed(title="Bets avgjorda", description="\n".join(lines)[:4000], color=GOLD)
         await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 
