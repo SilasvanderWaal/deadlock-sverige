@@ -21,15 +21,19 @@ log = logging.getLogger(__name__)
 COLOR = 0x8B0000
 
 
-def awards_embed(period: str, title: str) -> discord.Embed | None:
-    """Awards för en period (/utmärkelser och måndagens inlägg), eller None om ingen har tillräckligt med matcher."""
+def awards_embed(period: str, title: str, describe: bool = False) -> discord.Embed | None:
+    """Awards för en period (/utmärkelser och måndagens inlägg), eller None om ingen har tillräckligt med matcher.
+
+    `describe` lägger en kort beskrivning överst i varje award (måndagens inlägg).
+    """
     awards = stats.awards(period)
     if not awards:
         return None
     embed = discord.Embed(title=title, color=COLOR)
     for a in awards:
         rows = a["rows"]
-        lines = [f"<@{rows[0]['discord_id']}>: **{big(rows[0]['value'], a['fmt'])}** ({rows[0]['matches']} matcher)"]
+        lines = [f"*{a['blurb']}*"] if describe and a["blurb"] else []
+        lines.append(f"<@{rows[0]['discord_id']}>: **{big(rows[0]['value'], a['fmt'])}** ({rows[0]['matches']} matcher)")
         lines += [f"{i}. <@{r['discord_id']}>: {big(r['value'], a['fmt'])}" for i, r in enumerate(rows[1:3], start=2)]
         embed.add_field(name=a["title"], value="\n".join(lines), inline=True)
     updated = max(r["updated_at"] for a in awards for r in a["rows"])

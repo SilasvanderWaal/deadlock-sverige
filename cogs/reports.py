@@ -199,7 +199,7 @@ class Reports(commands.Cog):
         key = f"{now.isocalendar().year}-W{now.isocalendar().week:02d}"
         if stats.get_meta("awards_week") == key:
             return
-        embed = awards_embed("vecka", "Veckans awards")
+        embed = awards_embed("vecka", "Veckans awards", describe=True)
         if embed:
             await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
         stats.set_meta("awards_week", key)  # även en vecka utan awards räknas som avklarad

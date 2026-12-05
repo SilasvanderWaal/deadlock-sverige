@@ -446,6 +446,8 @@ def test_weekly_awards_posted_once_on_monday():
     assert channel.send.await_count == 1, "en gång per vecka, även efter omstart"
     embed = channel.send.call_args.kwargs["embed"]
     assert embed.title == "Veckans awards" and f"<@{ALVA}>" in embed.fields[0].value
+    assert embed.fields[0].value.startswith(f"*{stats.AWARD_BLURBS[stats.AWARDS[0][0]]}*")
+    assert set(stats.AWARD_BLURBS) == {m for m, _, _ in stats.AWARDS}, "varje award har en beskrivning"
 
 
 def test_challenges_list_every_member():

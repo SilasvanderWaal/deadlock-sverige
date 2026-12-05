@@ -400,6 +400,17 @@ AWARDS = [
     ("max_kills_per_match", "Bästa matchen (flest kills i en match)", "{:.0f}"),
     ("max_deaths_per_match", "Värsta kvällen (flest deaths i en match)", "{:.0f}"),
 ]
+# Korta beskrivningar till veckans awards-inlägg, per mått i AWARDS.
+AWARD_BLURBS = {
+    "avg_player_damage_per_match": "Mest hero damage per match. Någon måste ju göra jobbet.",
+    "avg_damage_taken_per_match": "Tog mest stryk per match. Tank eller bara i vägen, svårt att säga.",
+    "avg_net_worth_per_match": "Flest souls per match. Köpte allt utom en vinst.",
+    "avg_last_hits_per_match": "Flest last hits per match. Lanen var aldrig säker.",
+    "avg_assists_per_match": "Flest assists per match. Gjorde grovjobbet, någon annan fick killen.",
+    "avg_boss_damage_per_match": "Mest skada på objectives. Kom ihåg att man vinner genom att slå på byggnader.",
+    "max_kills_per_match": "Flest kills i en enda match. Den matchen pratar vi fortfarande om.",
+    "max_deaths_per_match": "Flest deaths i en enda match. Den matchen pratar vi helst inte om.",
+}
 
 
 async def refresh_scoreboards(api, account_ids: list[int]) -> None:
@@ -425,7 +436,7 @@ async def refresh_scoreboards(api, account_ids: list[int]) -> None:
 
 
 def awards(period: str) -> list[dict]:
-    """[{metric, title, fmt, rows: [{discord_id, value, matches}] (bäst först)}] för utmärkelser med data."""
+    """[{metric, title, fmt, blurb, rows: [{discord_id, value, matches}] (bäst först)}] för utmärkelser med data."""
     out = []
     with db.connect() as c:
         for metric, title, fmt in AWARDS:
@@ -436,7 +447,8 @@ def awards(period: str) -> list[dict]:
                 (period, metric),
             ).fetchall()
             if rows:
-                out.append({"metric": metric, "title": title, "fmt": fmt, "rows": [dict(r) for r in rows]})
+                out.append({"metric": metric, "title": title, "fmt": fmt, "blurb": AWARD_BLURBS.get(metric, ""),
+                            "rows": [dict(r) for r in rows]})
     return out
 
 
