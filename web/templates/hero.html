@@ -37,7 +37,7 @@
     <div class="tile"><span class="tile__label">Spelare</span><span class="tile__value">{{ players|length }}</span><span class="tile__note">{{ member_name(players[0]) }} flest</span></div>
   </section>
 
-  <div class="columns columns--even">
+  <div class="columns columns--even matchups">
     {% for key, heading, note in (("best", "Bäst mot", "Heroes " ~ info.name ~ " oftast slår"), ("worst", "Sämst mot", "Heroes som oftast slår " ~ info.name)) %}
       <section class="panel">
         <header class="panel__head">
@@ -52,7 +52,7 @@
                 {{ hero_chip(r.hero_id, show_name=false) }}
                 <a href="{{ hero_url(r.hero_id) }}">{{ hero(r.hero_id).name }}</a>
                 <span class="nemesis__score">{{ (100 * n / r.games)|round|int }} %</span>
-                <span class="nemesis__meta muted">{{ "vann" if key == "best" else "förlorade" }} {{ n }} av {{ r.games }} möten</span>
+                <span class="nemesis__meta muted"><span class="matchups__long">{{ "vann" if key == "best" else "förlorade" }} {{ n }} av {{ r.games }} möten</span><span class="matchups__short" aria-hidden="true">{{ n }}/{{ r.games }}</span></span>
               </li>
             {% endfor %}
           </ul>

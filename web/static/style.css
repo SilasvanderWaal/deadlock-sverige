@@ -355,6 +355,22 @@ a.hero--link:hover .hero__img { box-shadow: 0 0 0 1px var(--gold), 0 0 0 3px var
 .nemesis__meta { grid-column: 2 / -1; font-size: 0.8rem; }
 .nemesis__sub { font-size: 0.72rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); margin: 1.25rem 0 0.25rem; }
 
+/* Bäst mot och sämst mot på hero-sidan: sida vid sida även på telefon, i kompakt form */
+.matchups__short { display: none; }
+@media (max-width: 620px) {
+  .matchups.columns--even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.75rem; align-items: stretch; }
+  .matchups.columns .panel { margin-bottom: 0; padding: 1rem 0.8rem; }
+  .matchups .panel__head { margin-bottom: 0.4rem; }
+  .matchups .panel__head p { display: none; }
+  .matchups h2 { font-size: 0.95rem; letter-spacing: 0.08em; }
+  .matchups .nemesis li { grid-template-columns: auto auto minmax(0, 1fr); gap: 0 0.45rem; padding: 0.45rem 0; }
+  .matchups .nemesis li a:not(.hero) { grid-column: 2 / -1; font-size: 0.9rem; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+  .matchups .nemesis__score { grid-column: 2; font-size: 0.95rem; }
+  .matchups .nemesis__meta { grid-column: 3; align-self: center; }
+  .matchups__long { display: none; }
+  .matchups__short { display: inline; }
+}
+
 .partners { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.25rem 1.5rem; }
 .partners li {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0.1rem 0.75rem;
