@@ -206,6 +206,10 @@
                     {% if it.image %}<img class="build__item build__item--{{ it.slot }}" src="{{ it.image }}" alt="{{ it.name }}" title="{{ it.name }}, köpt {{ it.t|clock }}" width="30" height="30" loading="lazy">{% else %}<span class="build__item build__item--{{ it.slot }}" title="{{ it.name }}">{{ it.name[:2] }}</span>{% endif %}
                   {% else %}<span class="muted">Inga uppgifter</span>{% endfor %}
                 </span>
+                {% if p.build_code %}
+                  <button class="copy-build" type="button" data-code="{{ p.build_code }}"
+                          title="Klistra in i Deadlock: Heroes → Build Editor → Create Build → Paste">Kopiera build</button>
+                {% endif %}
               </td>
             </tr>
           {% endfor %}
@@ -331,6 +335,32 @@
 </section>
 
 <script>
+  // Kopiera build: koden klistras in i spelets Build Editor. navigator.clipboard kräver https eller localhost,
+  // så över vanlig http i hemnätverket används den äldre execCommand-vägen.
+  document.querySelectorAll(".copy-build").forEach((button) => button.addEventListener("click", async () => {
+    const code = button.dataset.code;
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(code);
+      ok = true;
+    } catch (e) {
+      const area = document.createElement("textarea");
+      area.value = code;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      try { ok = document.execCommand("copy"); } catch (e2) { ok = false; }
+      area.remove();
+    }
+    const label = button.dataset.label || (button.dataset.label = button.textContent);
+    button.textContent = ok ? "Kopierad. Klistra in i Build Editor" : "Kunde inte kopiera";
+    button.classList.toggle("copy-build--done", ok);
+    clearTimeout(button._reset);
+    button._reset = setTimeout(() => { button.textContent = label; button.classList.remove("copy-build--done"); }, 4000);
+  }));
+
   // Protokollets vyer. Utan JavaScript syns alla kolumner (tabellen går att skrolla).
   (() => {
     const table = document.querySelector(".board");

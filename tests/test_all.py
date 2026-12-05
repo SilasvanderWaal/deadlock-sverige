@@ -7,10 +7,12 @@ Den falska klienten ärver DeadlockAPI och byter bara ut `_get`, så att den rik
 (filter, utfallsregler, lagnamn) testas. Svaren är förenklade kopior av riktiga svar från scripts/probe.py.
 """
 import asyncio
+import base64
 import atexit
 import inspect
 import os
 import shutil
+import struct
 import sys
 import tempfile
 import time
@@ -702,8 +704,74 @@ def test_inspect_parsing_and_view():
     assert rows[1][0] == 2 and rows[2][0] == 1
     assert v["verdict"].startswith("Vinst.")
     assert v["chart"]["points"][-1]["diff"] == (20001 + 20002 + 20003) - (20007 + 20008 + 20009)
+    # Build-koden: sålda items är med (köpordningen), förmågor inte, och inga namn eller konto-ID
+    build = decode_build(alva["build_code"])
+    # Samma fält som en kod som bevisligen går att klistra in: build-ID 0xFFFFFFFF, hero, namn, kategorier
+    assert sorted(build) == [1, 2, 5, 10] and build[1] == [0xFFFFFFFF] and build[2] == [1]
+    cats = build[10][0]
+    assert cats[2] == [b"Build notes", b"Early game (0\xe2\x80\x9310 min)"] and cats[1] == [[], [900, 901]]
+    assert cats[3][0].startswith("Köpordningen från match".encode()) and cats[5] == [163.0, 163.0]
+    assert b"Alva" not in base64.b64decode(alva["build_code"])
+    assert str(ACC[ALVA]).encode() not in base64.b64decode(alva["build_code"])
     # Bara samtyckta får namn
     assert alva["name"] == "Alva" and v["players"][1]["name"] is None and v["players"][1]["member"] is None
+
+
+def _proto(data: bytes) -> dict:
+    """Minimal protobuf-läsare för testerna: {fält: [värden]}, inbäddade meddelanden som bytes."""
+    out, i = {}, 0
+    def varint():
+        nonlocal i
+        n = shift = 0
+        while True:
+            b = data[i]; i += 1
+            n |= (b & 0x7F) << shift; shift += 7
+            if not b & 0x80:
+                return n
+    while i < len(data):
+        key = varint()
+        if key & 7 == 0:
+            value = varint()
+        elif key & 7 == 5:
+            value = struct.unpack("<f", data[i:i + 4])[0]; i += 4
+        elif key & 7 == 2:
+            n = varint(); value = data[i:i + n]; i += n
+        else:
+            raise ValueError(f"oväntad wire-typ {key & 7}")
+        out.setdefault(key >> 3, []).append(value)
+    return out
+
+
+def decode_build(code: str) -> dict:
+    """Avkodar en build-kod: {fält: [värden]}, med fält 10 som [{1: [[item_id ...] per kategori], 2: [namn], 5: [höjd]}]."""
+    frame = base64.b64decode(code, validate=True)
+    assert frame[:4] == b"\x28\xb5\x2f\xfd", "inte en zstd-ram"
+    try:  # Python 3.14+: kontrollera ramen mot en riktig zstd-avkodare
+        from compression import zstd
+        msg = zstd.decompress(frame)
+    except ImportError:
+        size_bytes = 1 if frame[4] == 0x20 else 4
+        msg = frame[5 + size_bytes + 3:]
+    top = _proto(msg)
+    cats = [_proto(c) for c in _proto(top[10][0])[1]]
+    top[10] = [{1: [[_proto(m)[1][0] for m in c.get(1, [])] for c in cats], 2: [c[2][0] for c in cats],
+                3: [c.get(3, [b""])[0] for c in cats], 5: [c[5][0] for c in cats]}]
+    return top
+
+
+def test_build_code_phases_and_limits():
+    from web import build_code
+    buys = [{"id": 1, "t": 30}, {"id": 2, "t": 650}, {"id": 1, "t": 700}, {"id": 3, "t": 1500}, {"id": 4, "t": 100}]
+    assert [ids for _, ids in build_code.phases(buys)] == [[1, 4], [2, 1], [3]]
+    big = [{"id": 4_000_000_000 - i, "t": 1300} for i in range(300)]  # stort men under 16 000 byte: stort meddelande
+    code = build_code.encode(5, "Test", "", build_code.phases(big))
+    b = decode_build(code)
+    assert b[2] == [5] and len(b[10][0][1][0]) == 300
+    assert b[10][0][5] == [163.0 + 120.0 * 24], "höjd: 163 för första raden, 120 per extra rad om 12 items"
+    assert build_code.encode(5, "Test", "", []) is None, "inga items: ingen knapp"
+    assert build_code.encode(0, "Test", "", [("x", [1])]) is None, "okänd hero: ingen knapp"
+    huge = [("x" * 100, list(range(3_000_000_000, 3_000_003_000)))]
+    assert build_code.encode(5, "Test", "", huge) is None, "över spelets gräns på 16 000 byte"
 
 
 def match_site(monkey_responses):
@@ -734,6 +802,7 @@ def test_match_page_privacy_and_cache():
         assert "Cleo Hemlig" not in html and str(ACC[CLEO]) not in html, "sekretessbelagd medlem syns"
         assert "88001" not in html, "okänd spelares konto-ID syns"
         assert "Vinst. Ingen vet riktigt hur" in html
+        assert html.count("class=\"copy-build\"") == 6, "en Kopiera build-knapp per spelare"
         assert len(calls) == 2  # item-katalog + matchen
 
         client.get("/match/600")

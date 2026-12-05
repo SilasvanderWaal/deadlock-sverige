@@ -6,6 +6,8 @@ valt privat, visas enbart som hjälte. Konto-ID lämnar aldrig den här modulen 
 """
 from collections import defaultdict
 
+from web import build_code
+
 TEAM_NAMES = ("Lag 1", "Lag 2")
 OBJECTIVE_NAMES = {
     "Tier1": "Guardian", "Tier2": "Walker", "BarrackBoss": "Base Guardian",
@@ -134,13 +136,21 @@ def build(data: dict, public: dict[int, dict], heroes: dict[int, dict], items: d
                 build_items[it["id"]] = {**info, "id": it["id"], "t": it["t"]}
             else:
                 build_items.pop(it["id"], None)
+        hero = heroes.get(raw["hero_id"]) or {"name": f"Hero #{raw['hero_id']}", "image": None, "color": None}
+        # Ingen spelares namn eller konto-ID i koden: den kan kopieras för alla tolv, även främlingar.
+        code = build_code.encode(
+            raw["hero_id"] or 0, f"{hero['name']}, match {data['match_id']}",
+            f"Köpordningen från match {data['match_id']} ({raw['kills']}/{raw['deaths']}/{raw['assists']}, "
+            f"{'vinst' if raw['team'] == data['winning_team'] else 'förlust'}). Kopierad från Deadlock Sveriges matchsida.",
+            build_code.phases(purchases),
+        )
         sources = [(label, f.get(key, 0)) for key, label in SOUL_SOURCES]
         other = max(raw["net_worth"] - sum(v for _, v in sources), 0)
         p = {
             **raw,
             "member": member,
             "name": (member.get("name") or "Namnlös spelare") if member else None,
-            "hero": heroes.get(raw["hero_id"]) or {"name": f"Hero #{raw['hero_id']}", "image": None, "color": None},
+            "hero": hero,
             "won": raw["team"] == data["winning_team"],
             "level": f["level"],
             "kd": raw["kills"] / max(raw["deaths"], 1),
@@ -160,6 +170,7 @@ def build(data: dict, public: dict[int, dict], heroes: dict[int, dict], items: d
             "sources": sources + [("Other", other)],
             "build": sorted(build_items.values(), key=lambda i: (SLOT_ORDER.get(i["slot"], 9), i["t"])),
             "purchases": purchases,
+            "build_code": code,
         }
         players.append(p)
         by_slot[raw["slot"]] = p

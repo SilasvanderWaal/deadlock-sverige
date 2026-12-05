@@ -384,6 +384,13 @@ span.team-a, span.team-b, dd.team-a, dd.team-b { color: var(--team); }
 .tag { font-size: 0.7rem; font-weight: 400; color: var(--loss); border: 1px solid currentColor; border-radius: 999px; padding: 0 0.4rem; }
 
 .build { display: flex; gap: 0.25rem; flex-wrap: wrap; max-width: 34rem; white-space: normal; }
+.copy-build {
+  margin-top: 0.4rem; padding: 0.3rem 0.6rem; cursor: pointer;
+  font: inherit; font-size: 0.7rem; letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--gold); background: transparent; border: 1px dashed var(--line-strong); border-radius: var(--radius);
+}
+.copy-build:hover { background: var(--gold-soft); }
+.copy-build--done { border-style: solid; background: var(--gold-soft); }
 .build__item {
   width: 30px; height: 30px; border-radius: 3px; padding: 3px; object-fit: contain;
   background: var(--surface-2); border-bottom: 2px solid var(--muted);
