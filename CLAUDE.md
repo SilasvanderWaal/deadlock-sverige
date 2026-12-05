@@ -72,6 +72,8 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   internmatcher hoppas över, medlemmar är aldrig motståndare. Spelare möts sällan (4 av 1273 två gånger), heroes hela
   tiden, så heroes visas först. Hemsidan räknar bara offentliga medlemmar som "oss"; `site_player_allowed` godtar
   även spelare ur `match_roster`. `/nemesis` i Discord.
+  **Matchups** (`stats.hero_matchups`, `our_hero` i `_opponents`): samma regler, men bara matcher där en av oss
+  spelade heroen; bäst och sämst mot visas på hero-sidan och i `/hero` (`HERO_MATCHUP_MIN_GAMES` = 3 möten).
 - `cogs/preview.py`: `/förhandsvisa` (moderatorer, `default_permissions(manage_guild)`, ephemeral) visar måndagens
   inlägg och kontrollerar kanaler och rollbehörighet. Får aldrig ändra något: anropa inte `rotate_roles`,
   `pay_allowance` eller `set_meta` därifrån. Kommandon med `default_permissions` visas inte i `/hjälp`, och

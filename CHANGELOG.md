@@ -4,6 +4,11 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
+## 2026-12-05: Bäst mot och sämst mot
+
+- Varje hero-sida på hemsidan visar vilka heroes den är bäst och sämst mot, när någon här spelar den. Nu finns det siffror på varför din Haze aldrig vinner mot Seven.
+- **/hero** visar samma sak i Discord. Lägg till en medlem för att se bara deras matcher.
+
 ## 2026-12-05: Nemesis
 
 - **/nemesis** visar vilka heroes som äger er, och vilka ni äger. Rat King har vunnit 27 av 38 mot er. Ni vet vem ni är.

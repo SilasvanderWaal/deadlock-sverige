@@ -14,7 +14,7 @@
 | `/blame [medlem]` | Vems fel förlusten var, med en medskyldig lagkamrat och en slumpad ursäkt |
 | `/lagkamrater [medlem] [period]` | Bästa och sämsta duo-partner på servern, och vanligaste lagkamrater utanför |
 | `/duos [period] [storlek]` | Serverns duos och trios rangordnade, plus pågående streaks |
-| `/hero [hero] [medlem] [period]` | Vem på servern som är bäst på en hero, en person på en hero, eller någons alla heroes |
+| `/hero [hero] [medlem] [period]` | Vem på servern som är bäst på en hero, en person på en hero, eller någons alla heroes. Med en hero: vilka heroes den är bäst och sämst mot |
 | `/utmärkelser [period]` | Awards: mest hero damage, mest damage taken, mest souls, last hits, assists, bosskada, rekordmatcher |
 | `/spelare konto` | Slå upp vem som helst (konto-ID, profil-länk eller Steam-namn): rank, mains och hur det gått mot och med oss |
 | `/nemesis [medlem] [period]` | Heroes och spelare som äger oss, och våra favoritoffer |
@@ -198,7 +198,8 @@ Den som inte vill synas kör `/synlighet läge:privat` och försvinner då helt 
 - **Nemesis** på medlemssidan: vilka heroes (och spelare, om ni mötts flera gånger) som vinner oftast mot
   medlemmen, och vilka som förlorar. Hero-sidan visar hur det gått för heroen mot er.
 - **Heroes** (`/heroes`): alla heroes ni spelat med winrate, och en sida per hero (`/hero/haze`) med vem som spelar
-  den och senaste matcherna. Hero-ikonerna på hela sidan länkar dit.
+  den, senaste matcherna och vilka motståndarheroes den är bäst och sämst mot (minst tre möten). Hero-ikonerna på
+  hela sidan länkar dit.
 - **Senaste matcher** (guldknappen i sidhuvudet, `/matcher`): alla matcher nyast först, 25 per sida. Medlemmar som
   spelade ihop står i samma ruta med K/D/A, souls, souls per minut och vem som bar. Klicka på en match för alla detaljer.
 - Klicka på en match för alla detaljer: souls-skillnad över tid, lagjämförelse, scoreboard
