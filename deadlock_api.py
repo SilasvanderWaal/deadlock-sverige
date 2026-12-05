@@ -1,6 +1,7 @@
 """Tunn klient mot Deadlock API (https://api.deadlock-api.com/docs).
 
-Endpoints och fältnamn är hämtade ur OpenAPI-specen. All API-kunskap bor här.
+Endpoints och fältnamn är hämtade ur OpenAPI-specen. All API-kunskap bor här, liksom det enda anropet till Steam
+(`resolve_vanity`, för steamcommunity.com/id/-länkar).
 Kör `python scripts/probe.py <konto-id>` för att se råsvar om något inte stämmer.
 """
 import asyncio
@@ -9,12 +10,16 @@ import os
 import re
 from datetime import datetime
 from html.parser import HTMLParser
+from urllib.parse import quote
 
 import httpx
 
 log = logging.getLogger(__name__)
 
 BASE_URL = os.getenv("DEADLOCK_API_BASE", "https://api.deadlock-api.com")
+# Steams publika profil-XML: löser upp anpassade länkar (/id/namn) till SteamID64 utan Steam-nyckel.
+# Svar: <profile><steamID64>7656...</steamID64>...; okänt namn: <response><error>...</error></response>.
+STEAM_VANITY_URL = "https://steamcommunity.com/id/{name}/?xml=1"
 
 HISTORY_PATH = "/v1/players/{account_id}/match-history"
 RANK_PATH = "/v1/players/{account_id}/rank"          # {badge, rank, subrank}; badge = tier*10+subrank, 0 = orankad
@@ -214,6 +219,10 @@ def html_to_markdown(html: str) -> str:
     return parser.text()
 
 
+class SteamBusy(Exception):
+    """Steam svarade 429 på ett uppslag av en anpassad länk."""
+
+
 class DeadlockAPI:
     def __init__(self, api_key: str | None = None):
         headers = {"User-Agent": "deadlock-sverige/0.2"}
@@ -224,9 +233,28 @@ class DeadlockAPI:
         self._heroes: dict[int, str] | None = None
         self._items: dict[int, dict] | None = None
         self._matches: dict[int, dict] = {}  # avslutade matcher ändras inte: cacha /match-uppslag
+        self._vanity: dict[str, int | None] = {}  # anpassade Steam-länkar: fråga Steam högst en gång per namn
 
     async def close(self) -> None:
         await self._http.aclose()
+
+    async def resolve_vanity(self, name: str) -> int | None:
+        """SteamID64 för en anpassad Steam-länk (steamcommunity.com/id/<name>), eller None om profilen saknas.
+
+        Egen förfrågan utan vår X-API-KEY: nyckeln ska aldrig skickas till Steam. Steam begränsar profil-XML:en
+        hårt (429 efter ett fåtal förfrågningar i följd), så svaret cachas per namn och 429 ger SteamBusy.
+        """
+        key = name.lower()
+        if key in self._vanity:
+            return self._vanity[key]
+        async with httpx.AsyncClient(timeout=10, headers={"User-Agent": "deadlock-sverige/0.2"}) as http:
+            resp = await http.get(STEAM_VANITY_URL.format(name=quote(name, safe="")))
+        if resp.status_code == 429:
+            raise SteamBusy("Steam begränsar uppslag just nu")
+        resp.raise_for_status()
+        m = re.search(r"<steamID64>(\d{17})</steamID64>", resp.text)
+        self._vanity[key] = int(m.group(1)) if m else None
+        return self._vanity[key]
 
     async def _get(self, path: str, params: dict | None = None, attempts: int = 4, max_wait: int = 60):
         """GET med omförsök vid 429/503/504. Kommandon som användaren väntar på ska ha låg `max_wait`."""

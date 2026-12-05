@@ -13,7 +13,7 @@ from discord.ext import commands
 
 import stats
 from cogs.leaderboard import PERIOD_TEXT, Period
-from deadlock_api import rank_image_url
+from deadlock_api import SteamBusy, rank_image_url
 from embeds import hero_label
 
 log = logging.getLogger(__name__)
@@ -199,10 +199,29 @@ class Deep(commands.Cog):
     # --- /spelare ---------------------------------------------------------------
 
     @app_commands.command(name="spelare", description="Slå upp vem som helst: rank, heroes och hur det gått mot oss")
-    @app_commands.describe(konto="Konto-ID, SteamID64, profil-länk eller Steam-namn")
+    @app_commands.describe(konto="Konto-ID, SteamID64, Steam-profillänk (även /id/...) eller Steam-namn")
     async def player(self, interaction: discord.Interaction, konto: str):
         await interaction.response.defer()
-        account_id = stats.parse_account_id(konto)
+        try:
+            account_id = await stats.resolve_account(self.bot.api, konto)
+        except SteamBusy:
+            await interaction.followup.send(
+                "Steam vill inte slå upp fler länkar just nu. Vänta en stund, eller skriv Steam-namnet i stället "
+                "för länken, så söker boten på det.",
+                ephemeral=True,
+            )
+            return
+        except Exception:
+            log.exception("Steam-länken kunde inte lösas upp")
+            await interaction.followup.send("Steam svarade inte när länken skulle slås upp. Försök igen om en stund.", ephemeral=True)
+            return
+        if account_id is None and stats.vanity_name(konto):
+            await interaction.followup.send(
+                "Hittade ingen Steam-profil för den länken. Kolla stavningen, eller använd en länk med siffror "
+                "(steamcommunity.com/profiles/...).",
+                ephemeral=True,
+            )
+            return
         if account_id is None:
             try:
                 hits = await self.bot.api.search_players(konto.strip())
@@ -211,7 +230,7 @@ class Deep(commands.Cog):
                 hits = []
             if len(hits) != 1:
                 text = (
-                    "Hittade ingen med det namnet. Testa med konto-ID, SteamID64 eller en steamcommunity.com/profiles/-länk."
+                    "Hittade ingen med det namnet. Testa med konto-ID, SteamID64 eller en profil-länk från Steam."
                     if not hits else
                     "Flera träffar. Kör `/spelare` igen med rätt konto-ID:\n" + "\n".join(
                         f"• **{discord.utils.escape_markdown(h['name'])}**: `{h['account_id']}` "

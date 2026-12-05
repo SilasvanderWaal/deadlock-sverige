@@ -25,8 +25,23 @@ MIN_GAMES_RATE = 5  # färre matcher än så gör kvoter till brus
 DIRECTIONS = {"högst": "DESC", "lägst": "ASC"}
 
 
+def vanity_name(text: str) -> str | None:
+    """Namnet i en anpassad Steam-länk (steamcommunity.com/id/<namn>), annars None."""
+    m = re.search(r"steamcommunity\.com/id/([^/?#\s]+)", text.strip())
+    return m.group(1) if m else None
+
+
+async def resolve_account(api, text: str) -> int | None:
+    """Som parse_account_id, men löser även upp anpassade Steam-länkar (/id/...) via Steam. Kastar vid nätfel."""
+    account_id = parse_account_id(text)
+    if account_id is None and (name := vanity_name(text)):
+        steam64 = await api.resolve_vanity(name)
+        account_id = parse_account_id(str(steam64)) if steam64 else None
+    return account_id
+
+
 def parse_account_id(text: str) -> int | None:
-    """Tar konto-ID, SteamID64 eller steamcommunity.com/profiles/-länk. Vanity-länkar (/id/...) går inte."""
+    """Tar konto-ID, SteamID64 eller steamcommunity.com/profiles/-länk. Anpassade länkar: se resolve_account."""
     text = text.strip()
     m = re.search(r"steamcommunity\.com/profiles/(\d{17})", text)
     if m:

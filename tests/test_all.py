@@ -885,6 +885,22 @@ def test_player_page_only_for_players_from_shown_matches():
         restore()
 
 
+def test_resolve_account_handles_vanity_links():
+    class Steam:
+        asked = []
+        async def resolve_vanity(self, name):
+            self.asked.append(name)
+            return 76561198210694789 if name == "Deltahackzz" else None
+    api = Steam()
+    run = lambda text: asyncio.run(stats.resolve_account(api, text))
+    assert run("https://steamcommunity.com/id/Deltahackzz/") == 76561198210694789 - stats.STEAM64_BASE
+    assert run("steamcommunity.com/id/Deltahackzz") == 76561198210694789 - stats.STEAM64_BASE
+    assert run("https://steamcommunity.com/id/finnsinte/") is None
+    assert run("https://steamcommunity.com/profiles/76561198210694789") == 250429061
+    assert run("Margus") is None and stats.vanity_name("Margus") is None, "vanligt namn: namnsökning, inte Steam"
+    assert api.asked == ["Deltahackzz", "Deltahackzz", "finnsinte"], "Steam frågas bara för /id/-länkar"
+
+
 def test_player_command_in_discord():
     setup_site()
     add_match(ALVA, 650, team=0, won=1, start=NOW - 3 * HOUR)

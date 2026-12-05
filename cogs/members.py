@@ -9,6 +9,7 @@ from discord.ext import commands, tasks
 
 import profile_sync
 import stats
+from deadlock_api import SteamBusy
 from config import settings
 from embeds import profile_embed
 
@@ -48,11 +49,30 @@ class Members(commands.Cog):
         await self.bot.wait_until_ready()
 
     @app_commands.command(name="länka", description="Koppla ditt Discord-konto till ditt Deadlock-konto")
-    @app_commands.describe(konto="Konto-ID, SteamID64, profil-länk eller Steam-namn (då får du välja bland träffar)")
+    @app_commands.describe(konto="Konto-ID, SteamID64, Steam-profillänk (även /id/...) eller Steam-namn")
     @app_commands.guild_only()
     async def link(self, interaction: discord.Interaction, konto: str):
         await interaction.response.defer(ephemeral=True)
-        account_id = stats.parse_account_id(konto)
+        try:
+            account_id = await stats.resolve_account(self.bot.api, konto)
+        except SteamBusy:
+            await interaction.followup.send(
+                "Steam vill inte slå upp fler länkar just nu. Vänta en stund, eller skriv Steam-namnet i stället "
+                "för länken, så söker boten på det.",
+                ephemeral=True,
+            )
+            return
+        except Exception:
+            log.exception("Steam-länken kunde inte lösas upp")
+            await interaction.followup.send("Steam svarade inte när länken skulle slås upp. Försök igen om en stund.", ephemeral=True)
+            return
+        if account_id is None and stats.vanity_name(konto):
+            await interaction.followup.send(
+                "Hittade ingen Steam-profil för den länken. Kolla stavningen, eller använd en länk med siffror "
+                "(steamcommunity.com/profiles/...).",
+                ephemeral=True,
+            )
+            return
         if account_id is None:
             # Inget ID: sök på Steam-namn och låt medlemmen välja, så att ingen länkas till fel konto av misstag.
             try:
@@ -63,7 +83,7 @@ class Members(commands.Cog):
             if not hits:
                 await interaction.followup.send(
                     "Hittade ingen spelare med det namnet. Testa med konto-ID, SteamID64 eller en "
-                    "steamcommunity.com/profiles/-länk. Anpassade länkar (/id/...) kan inte lösas upp.",
+                    "profil-länk från Steam.",
                     ephemeral=True,
                 )
                 return
