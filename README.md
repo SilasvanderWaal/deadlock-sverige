@@ -182,6 +182,8 @@ databas som boten. Alla länkade medlemmar syns som standard, eftersom statistik
 Den som inte vill synas kör `/synlighet läge:privat` och försvinner då helt från sidan, även som lagkamrat.
 
 - Topplistor per period och en sida per medlem (heroes, senaste matcher, stacks).
+- **Senaste matcher** (guldknappen i sidhuvudet, `/matcher`): alla matcher nyast först, 25 per sida. Stackar står i
+  samma ruta med K/D/A, souls, souls per minut och vem som bar. Klicka på en match för alla detaljer.
 - Klicka på en match för alla detaljer: souls-skillnad över tid, lagjämförelse, scoreboard
   (Overview, Combat, Accuracy, Economy, Build), vem dödade vem, objectives, soulskällor och köphistorik. Matchen
   hämtas från Deadlock API första gången någon öppnar den och sparas sedan, så hemsidan behöver nå internet.

@@ -105,6 +105,16 @@ code { font: 0.9em var(--mono); padding: 0.1em 0.35em; border-radius: 3px; backg
 }
 .nav a:hover, .nav a[aria-current="page"] { color: var(--text); border-bottom-color: var(--gold); }
 
+/* Knappen till matchlistan ska sticka ut: fylld guld i stället för en textlänk */
+.nav a.nav__cta {
+  color: #0b1426; background: var(--gold); border: 1px solid var(--gold); border-radius: 999px;
+  padding: 0.4rem 0.95rem; font-weight: 700; box-shadow: 0 0 0 0 var(--gold-soft);
+  transition: box-shadow 0.15s, transform 0.15s;
+}
+.nav a.nav__cta:hover { color: #0b1426; box-shadow: 0 0 0 4px var(--gold-soft); transform: translateY(-1px); }
+.nav a.nav__cta[aria-current="page"] { color: #0b1426; box-shadow: 0 0 0 4px var(--gold-soft); }
+[data-theme="light"] .nav a.nav__cta, [data-theme="light"] .nav a.nav__cta:hover { color: #fff; }
+
 .theme-toggle {
   font: inherit; font-size: 0.72rem; letter-spacing: 0.16em; text-transform: uppercase;
   color: var(--text); background: transparent; cursor: pointer;
@@ -275,6 +285,37 @@ h2 { font-size: 1.15rem; letter-spacing: 0.1em; text-transform: uppercase; }
 .match__result > :first-child { transform: rotate(-45deg); }
 .match__kda { font-variant-numeric: tabular-nums; font-weight: 600; justify-self: end; }
 .match__meta { grid-column: 2 / span 2; font-size: 0.8rem; }
+
+/* --- matchlistan (/matcher) ---------------------------------------------- */
+
+.feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+.feed__item { position: relative; border: 1px solid var(--line); border-left: 3px solid var(--loss); background: linear-gradient(to bottom, var(--surface-2), var(--surface)); border-radius: var(--radius); padding: 0.85rem 1rem; }
+.feed__item--win { border-left-color: var(--win); }
+.feed__item:hover { background: var(--blue-soft); }
+.feed__item:has(.match__link:focus-visible) { outline: 2px solid var(--gold); outline-offset: -2px; }
+.feed__head { display: flex; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.feed__result { font-family: var(--display); font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--loss); }
+.feed__item--win .feed__result { color: var(--win); }
+.feed__meta { font-size: 0.8rem; }
+.feed__more { margin-left: auto; font-size: 0.75rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); }
+.feed__table { width: 100%; border-collapse: collapse; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+.feed__table th, .feed__table td { padding: 0.3rem 0.5rem; text-align: right; white-space: nowrap; vertical-align: middle; }
+.feed__table th:first-child, .feed__table td:first-child { text-align: left; padding-left: 0; width: 100%; }
+.feed__table thead th { font-size: 0.68rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); font-weight: 400; }
+.feed__table tbody tr { border-top: 1px solid var(--line); }
+.feed__table tfoot td { color: var(--muted); border-top: 1px solid var(--line-strong); }
+.feed__who { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; }
+.feed__carry { font-size: 0.65rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); border: 1px solid var(--gold); padding: 0 0.35rem; }
+.pager { display: flex; justify-content: space-between; margin-top: 1.25rem; }
+.pager a { color: var(--gold); text-decoration: none; letter-spacing: 0.14em; text-transform: uppercase; font-size: 0.78rem; }
+@media (max-width: 620px) {
+  .feed__table .feed__col-spm, .feed__more { display: none; }
+  .masthead__inner { flex-wrap: wrap; row-gap: 0.75rem; }
+  .nav { gap: 0.75rem; width: 100%; }
+  .nav .theme-toggle { margin-left: auto; }
+  .nav__long { display: none; }
+  .nav a.nav__cta { padding-inline: 0.75rem; }
+}
 
 .partners { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.5rem 1.5rem; }
 .partners li { display: flex; gap: 0.75rem; align-items: baseline; padding: 0.5rem 0; border-top: 1px solid var(--line); }

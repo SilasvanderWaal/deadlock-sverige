@@ -1195,6 +1195,37 @@ def site_members(since: int = 0) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def site_recent_matches(limit: int = 8, offset: int = 0) -> list[dict]:
+    """Senaste matcherna med offentliga medlemmar, en rad per (match, lag): stackar blir en rad.
+
+    [{match_id, start_time, duration_s, match_mode, won, players: [{account_id, name, hero_id, kills, deaths,
+    assists, net_worth}]}], nyast först. Medlemmar i samma match men olika lag (mot varandra) blir två rader.
+    """
+    with db.connect() as c:
+        rows = c.execute(
+            "SELECT m.match_id, COALESCE(m.team, -1) AS team, m.start_time, m.duration_s, m.match_mode, m.won, "
+            "m.account_id, mem.display_name AS name, m.hero_id, m.kills, m.deaths, m.assists, m.net_worth "
+            "FROM matches m JOIN members mem ON mem.account_id = m.account_id AND mem.public_stats = 1 "
+            "WHERE (m.match_id, COALESCE(m.team, -1)) IN ("
+            "  SELECT m2.match_id, COALESCE(m2.team, -1) FROM matches m2 "
+            "  JOIN members mem2 ON mem2.account_id = m2.account_id AND mem2.public_stats = 1 "
+            "  GROUP BY m2.match_id, COALESCE(m2.team, -1) ORDER BY MAX(m2.start_time) DESC, m2.match_id DESC, "
+            "  COALESCE(m2.team, -1) LIMIT ? OFFSET ?"
+            ") ORDER BY m.start_time DESC, m.match_id DESC, team, m.kills DESC",
+            (limit, offset),
+        ).fetchall()
+    out, index = [], {}
+    for r in rows:
+        key = (r["match_id"], r["team"])
+        if key not in index:
+            index[key] = len(out)
+            out.append({k: r[k] for k in ("match_id", "start_time", "duration_s", "match_mode", "won")} | {"players": []})
+        out[index[key]]["players"].append(
+            {k: r[k] for k in ("account_id", "name", "hero_id", "kills", "deaths", "assists", "net_worth")}
+        )
+    return out
+
+
 def site_member(account_id: int) -> dict | None:
     """En offentlig medlems akt, eller None om medlemmen inte finns eller valt privat."""
     with db.connect() as c:

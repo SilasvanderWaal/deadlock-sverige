@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_macros.html" import hero_chip with context %}
+{% block title %}Senaste matcher{% endblock %}
+{% block content %}
+<section class="intro">
+  <p class="eyebrow">Senaste matcher</p>
+  <h1>Vad hände egentligen?</h1>
+  <p class="lede">Alla matcher, nyast först. Spelade ni tillsammans står ni i samma ruta. Klicka för hela matchen.</p>
+</section>
+
+{% if not games %}
+  <section class="panel empty">
+    <h2>Inga matcher än</h2>
+    <p>Ingen med offentlig statistik har spelat något. Eller så vågar de inte visa det.</p>
+  </section>
+{% else %}
+  <ol class="feed">
+    {% for g in games %}
+      <li class="feed__item {{ 'feed__item--win' if g.won else 'feed__item--loss' }}">
+        <a class="match__link" href="{{ url_for('match', match_id=g.match_id) }}"><span class="sr-only">Öppna match {{ g.match_id }}</span></a>
+        <div class="feed__head">
+          <span class="feed__result">{{ 'Vinst' if g.won else 'Förlust' }}</span>
+          <span class="feed__meta muted">{{ mode_name(g.match_mode) }} · {{ g.duration_s|clock }} · {{ (g.start_time + g.duration_s)|rel_time }}</span>
+          <span class="feed__more" aria-hidden="true">Mer →</span>
+        </div>
+        <table class="feed__table">
+          <thead>
+            <tr>
+              <th scope="col"><span class="sr-only">Spelare</span></th>
+              <th scope="col" title="Kills / deaths / assists">K/D/A</th>
+              <th scope="col">Souls</th>
+              <th scope="col" class="feed__col-spm" title="Souls per minut">Souls/min</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in g.players %}
+              <tr>
+                <th scope="row">
+                  <span class="feed__who">{{ hero_chip(p.hero_id, show_name=false) }}{{ member_name(p) }}
+                    {% if p.account_id == g.carry %}<span class="feed__carry" title="Flest kills + assists i stacken">Carry</span>{% endif %}
+                  </span>
+                </th>
+                <td>{{ p.kills }}/{{ p.deaths }}/{{ p.assists }}</td>
+                <td>{{ p.net_worth|short }}</td>
+                <td class="feed__col-spm">{{ p.spm }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+          {% if g.players|length > 1 %}
+            <tfoot>
+              <tr>
+                <td>Stacken totalt</td>
+                <td>{{ g.team.kills }}/{{ g.team.deaths }}/{{ g.team.assists }}</td>
+                <td></td>
+                <td class="feed__col-spm"></td>
+              </tr>
+            </tfoot>
+          {% endif %}
+        </table>
+      </li>
+    {% endfor %}
+  </ol>
+  <nav class="pager" aria-label="Sidor">
+    <span>{% if page > 1 %}<a href="{{ url_for('matches', sida=page - 1) if page > 2 else url_for('matches') }}">← Nyare</a>{% endif %}</span>
+    <span>{% if has_next %}<a href="{{ url_for('matches', sida=page + 1) }}">Äldre →</a>{% endif %}</span>
+  </nav>
+{% endif %}
+{% endblock %}

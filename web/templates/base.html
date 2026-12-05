@@ -25,6 +25,7 @@
       </a>
       <nav class="nav" aria-label="Huvudmeny">
         <a href="{{ url_for('index') }}" {% if request.endpoint == 'index' %}aria-current="page"{% endif %}>Stats</a>
+        <a class="nav__cta" href="{{ url_for('matches') }}" {% if request.endpoint == 'matches' %}aria-current="page"{% endif %}><span class="nav__long">Senaste </span>matcher</a>
         <button class="theme-toggle" type="button" aria-label="Byt mellan mörkt och ljust läge">
           <span class="theme-toggle__dark">Ljust läge</span><span class="theme-toggle__light">Mörkt läge</span>
         </button>

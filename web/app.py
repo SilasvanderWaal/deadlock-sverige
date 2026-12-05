@@ -45,6 +45,18 @@ def rel_time(ts: int | None, now: int | None = None) -> str:
     return "nyss"
 
 
+MATCHES_PER_PAGE = 25
+
+
+def match_row(g: dict) -> dict:
+    """Snabbstatistik för en rad i matchlistan: lagets K/D/A, souls per minut och vem som bar (flest kills + assists)."""
+    minutes = max(g["duration_s"], 60) / 60
+    players = [{**p, "spm": round(p["net_worth"] / minutes)} for p in g["players"]]
+    team = {k: sum(p[k] for p in players) for k in ("kills", "deaths", "assists")}
+    carry = max(players, key=lambda p: (p["kills"] + p["assists"], -p["deaths"])) if len(players) > 1 else None
+    return {**g, "players": players, "team": team, "carry": carry["account_id"] if carry else None}
+
+
 def rates(row: dict) -> dict:
     """Lägger till vinstprocent, K/D och KDA. Kvoter visas bara från MIN_GAMES_RATE matcher, som i boten."""
     games = row["games"]
@@ -155,6 +167,15 @@ def create_app() -> Flask:
             "index.html", members=members, toplists=toplists(members), period=period, periods=PERIODS,
             totals={k: sum(m[k] for m in members) for k in ("games", "wins", "kills", "deaths")},
         )
+
+    @app.get("/matcher")
+    def matches():
+        page = max(1, request.args.get("sida", 1, type=int) or 1)
+        rows = stats.site_recent_matches(limit=MATCHES_PER_PAGE + 1, offset=(page - 1) * MATCHES_PER_PAGE)
+        games = [match_row(g) for g in rows[:MATCHES_PER_PAGE]]
+        if page > 1 and not games:
+            abort(404)
+        return render_template("matches.html", games=games, page=page, has_next=len(rows) > MATCHES_PER_PAGE)
 
     @app.get("/medlem/<int:account_id>")
     def member(account_id: int):

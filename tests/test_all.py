@@ -697,6 +697,31 @@ def setup_site():
         c.execute("INSERT INTO heroes (hero_id, name, image, color) VALUES (1, 'Haze', NULL, '#AA3355')")
 
 
+def test_front_page_recent_matches_group_stacks():
+    setup_site()
+    add_match(ALVA, 700, team=0, won=1, start=NOW + HOUR)   # Alva och Bo mot varandra: två rader
+    add_match(BO, 700, team=1, won=0, start=NOW + HOUR)
+    recent = stats.site_recent_matches()
+    assert [(g["match_id"], g["won"]) for g in recent] == [(700, 1), (700, 0), (600, 1), (601, 0)]
+    stack = recent[2]
+    assert sorted(p["account_id"] for p in stack["players"]) == [ACC[ALVA], ACC[BO]], "Cleo är privat"
+    assert len(stats.site_recent_matches(limit=1)) == 1
+
+    assert [g["match_id"] for g in stats.site_recent_matches(limit=2, offset=2)] == [600, 601]
+
+    client = site_client()
+    front = client.get("/").get_data(as_text=True)
+    assert 'class="nav__cta" href="/matcher"' in front, "knappen i headern"
+    assert "/match/700" not in front, "startsidan ser ut som förut"
+    page = client.get("/matcher")
+    html = page.get_data(as_text=True)
+    assert page.status_code == 200 and "/match/700" in html and "Cleo" not in html
+    assert html.count('class="feed__carry"') == 2, "carry bara i stackar (match 600 och 601), inte i solomatcherna"
+    assert "Stacken totalt" in html and "Äldre" not in html
+    assert client.get("/matcher?sida=9").status_code == 404
+    assert client.get("/matcher?sida=skräp").status_code == 200
+
+
 def test_site_hides_members_who_chose_private():
     setup_site()
     assert sorted(m["account_id"] for m in stats.site_members()) == [ACC[ALVA], ACC[BO]]
