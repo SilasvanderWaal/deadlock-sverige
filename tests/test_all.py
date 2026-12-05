@@ -901,6 +901,45 @@ def test_resolve_account_handles_vanity_links():
     assert api.asked == ["Deltahackzz", "Deltahackzz", "finnsinte"], "Steam frågas bara för /id/-länkar"
 
 
+def test_resolve_vanity_with_steam_key_never_leaks_key():
+    import httpx
+    seen = []
+
+    def steam(request):
+        seen.append(request)
+        name = request.url.params.get("vanityurl")
+        if name == "trottel":
+            return httpx.Response(429)
+        if name == "trasig":
+            return httpx.Response(500)
+        found = {"success": 1, "steamid": "76561198210694789"} if name == "Deltahackzz" else {"success": 42}
+        return httpx.Response(200, json={"response": found})
+
+    async def run():
+        api = deadlock_api.DeadlockAPI("deadlock-nyckel", steam_key="hemlig-steam-nyckel")
+        api._steam_transport = httpx.MockTransport(steam)
+        try:
+            assert await api.resolve_vanity("Deltahackzz") == 76561198210694789
+            assert await api.resolve_vanity("deltahackzz") == 76561198210694789  # ur cachen
+            assert await api.resolve_vanity("finnsinte") is None
+            try:
+                await api.resolve_vanity("trottel")
+                raise AssertionError("429 ska ge SteamBusy")
+            except deadlock_api.SteamBusy:
+                pass
+            try:
+                await api.resolve_vanity("trasig")
+                raise AssertionError("500 ska ge fel")
+            except RuntimeError as e:
+                assert "hemlig" not in str(e), "Steam-nyckeln får inte hamna i felmeddelandet (det loggas)"
+        finally:
+            await api.close()
+    asyncio.run(run())
+    assert len(seen) == 4, "samma namn ska bara slås upp en gång"
+    assert all(r.url.host == "api.steampowered.com" for r in seen)
+    assert all("x-api-key" not in r.headers for r in seen), "Deadlock-nyckeln får aldrig skickas till Steam"
+
+
 def test_player_command_in_discord():
     setup_site()
     add_match(ALVA, 650, team=0, won=1, start=NOW - 3 * HOUR)

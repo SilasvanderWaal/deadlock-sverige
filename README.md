@@ -144,6 +144,11 @@ Steam-vänner med en av API:ets bottar kostar 10 anrop/h per IP utan nyckel. Ran
 hämtas i batch (ett anrop för hela gruppen). Med `REFRESH_MINUTES=60` håller sig en vängrupp långt under gränserna.
 En API-nyckel (`DEADLOCK_API_KEY`) höjer dem om ni växer.
 
+**Steam Web API-nyckel (`STEAM_API_KEY`):** behövs för att `/spelare` och `/länka` ska klara anpassade Steam-länkar
+(`steamcommunity.com/id/...`). Den är gratis: logga in på https://steamcommunity.com/dev/apikey, ange valfritt
+domännamn (t.ex. ert eget eller `localhost`) och lägg nyckeln i `.env`. Utan nyckel svarar Steam oftast att det är
+för många förfrågningar.
+
 ## 6. Drift
 
 Lokalt med Docker: `docker compose up -d --build` (bygger från källkoden).

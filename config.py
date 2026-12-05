@@ -10,6 +10,8 @@ load_dotenv()
 class Settings:
     token: str = os.getenv("DISCORD_TOKEN", "")
     api_key: str | None = os.getenv("DEADLOCK_API_KEY") or None
+    # Steam Web API-nyckel (gratis, steamcommunity.com/dev/apikey): löser upp /id/-länkar pålitligt i /spelare och /länka
+    steam_api_key: str | None = os.getenv("STEAM_API_KEY") or None
     guild_id: int | None = int(os.environ["GUILD_ID"]) if os.getenv("GUILD_ID") else None
     profile_forum_id: int | None = int(os.environ["PROFILE_FORUM_ID"]) if os.getenv("PROFILE_FORUM_ID") else None
     patch_channel_id: int | None = int(os.environ["PATCH_CHANNEL_ID"]) if os.getenv("PATCH_CHANNEL_ID") else None

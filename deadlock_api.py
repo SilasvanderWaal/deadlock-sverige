@@ -17,8 +17,11 @@ import httpx
 log = logging.getLogger(__name__)
 
 BASE_URL = os.getenv("DEADLOCK_API_BASE", "https://api.deadlock-api.com")
-# Steams publika profil-XML: löser upp anpassade länkar (/id/namn) till SteamID64 utan Steam-nyckel.
-# Svar: <profile><steamID64>7656...</steamID64>...; okänt namn: <response><error>...</error></response>.
+# Anpassade Steam-länkar (/id/namn) till SteamID64. Med Steam Web API-nyckel: ResolveVanityURL (100 000 anrop/dygn),
+# svar {"response": {"success": 1, "steamid": "7656..."}}, success 42 = finns inte. Utan nyckel: profil-XML, svar
+# <profile><steamID64>7656...</steamID64>, okänt namn <response><error>. Steam ger 429 på XML:en efter ett fåtal
+# förfrågningar, även från servern (konstaterat 2026-12-05), så nyckeln behövs i praktiken.
+STEAM_RESOLVE_URL = "https://api.steampowered.com/ISteamUser/ResolveVanityURL/v1/"
 STEAM_VANITY_URL = "https://steamcommunity.com/id/{name}/?xml=1"
 
 HISTORY_PATH = "/v1/players/{account_id}/match-history"
@@ -224,7 +227,9 @@ class SteamBusy(Exception):
 
 
 class DeadlockAPI:
-    def __init__(self, api_key: str | None = None):
+    def __init__(self, api_key: str | None = None, steam_key: str | None = None):
+        self._steam_key = steam_key
+        self._steam_transport = None  # testerna sätter en httpx.MockTransport
         headers = {"User-Agent": "deadlock-sverige/0.2"}
         if api_key:
             headers["X-API-KEY"] = api_key
@@ -241,20 +246,32 @@ class DeadlockAPI:
     async def resolve_vanity(self, name: str) -> int | None:
         """SteamID64 för en anpassad Steam-länk (steamcommunity.com/id/<name>), eller None om profilen saknas.
 
-        Egen förfrågan utan vår X-API-KEY: nyckeln ska aldrig skickas till Steam. Steam begränsar profil-XML:en
-        hårt (429 efter ett fåtal förfrågningar i följd), så svaret cachas per namn och 429 ger SteamBusy.
+        Egen förfrågan utan vår X-API-KEY: Deadlock-nyckeln ska aldrig skickas till Steam. Med Steam-nyckel används
+        ResolveVanityURL, annars profil-XML:en (hårt begränsad). Svaret cachas per namn och 429 ger SteamBusy.
+        Fel nämner aldrig URL:en, eftersom den innehåller Steam-nyckeln och felen loggas.
         """
         key = name.lower()
         if key in self._vanity:
             return self._vanity[key]
-        async with httpx.AsyncClient(timeout=10, headers={"User-Agent": "deadlock-sverige/0.2"}) as http:
-            resp = await http.get(STEAM_VANITY_URL.format(name=quote(name, safe="")))
+        async with httpx.AsyncClient(
+            timeout=10, headers={"User-Agent": "deadlock-sverige/0.2"}, transport=self._steam_transport
+        ) as http:
+            if self._steam_key:
+                resp = await http.get(STEAM_RESOLVE_URL, params={"key": self._steam_key, "vanityurl": name, "url_type": 1})
+            else:
+                resp = await http.get(STEAM_VANITY_URL.format(name=quote(name, safe="")))
         if resp.status_code == 429:
             raise SteamBusy("Steam begränsar uppslag just nu")
-        resp.raise_for_status()
-        m = re.search(r"<steamID64>(\d{17})</steamID64>", resp.text)
-        self._vanity[key] = int(m.group(1)) if m else None
-        return self._vanity[key]
+        if resp.status_code != 200:
+            raise RuntimeError(f"Steam svarade {resp.status_code} på ett länkuppslag")
+        if self._steam_key:
+            body = resp.json().get("response", {})
+            steam64 = int(body["steamid"]) if body.get("success") == 1 and str(body.get("steamid", "")).isdigit() else None
+        else:
+            m = re.search(r"<steamID64>(\d{17})</steamID64>", resp.text)
+            steam64 = int(m.group(1)) if m else None
+        self._vanity[key] = steam64
+        return steam64
 
     async def _get(self, path: str, params: dict | None = None, attempts: int = 4, max_wait: int = 60):
         """GET med omförsök vid 429/503/504. Kommandon som användaren väntar på ska ha låg `max_wait`."""

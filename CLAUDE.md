@@ -84,6 +84,10 @@ Används: `/v1/players/{id}/match-history`, `/v1/players/rank` (batch), `/v1/pla
 `/v1/players/steam-search`, `/v1/players/{id}/mate-stats`, `/v1/players/steam` (batch, Steam-namn),
 `/v1/assets/heroes`, `/v1/matches/active`, `/v1/matches/metadata` (bulk), `/v2/patches` (Steam-HTML, görs om till Discord-markdown
 i `deadlock_api.html_to_markdown`; `cogs/patches.py` sparar i tabellen `patches` och publicerar i `PATCH_CHANNEL_ID`). Konto-ID är Steam32 (SteamID3). Auth är valfri: header `X-API-KEY`.
+- Anpassade Steam-länkar (`steamcommunity.com/id/...`) löses upp av `DeadlockAPI.resolve_vanity`: Deadlock API kan bara
+  söka på visningsnamn. Med `STEAM_API_KEY` används Steams `ResolveVanityURL`; utan nyckel profil-XML:en, som Steam
+  svarar 429 på efter ett fåtal förfrågningar (även från servern, 2026-12-05). Steam-nyckeln ligger i URL:en, så
+  httpx-loggern är satt till WARNING i `bot.py` och fel från uppslaget får aldrig innehålla URL:en.
 
 - `badge` = tier·10 + division (1–6); 0 = orankad. Tier 1–11 = Initiate, Seeker, Acolyte, Sentinel, Mystic, Ritualist,
   Emissary, Oracle, Phantom, Ascendant, Eternus (`stats.RANK_NAMES`, **verifierat** mot `/v1/assets/ranks` 2026-11-27;

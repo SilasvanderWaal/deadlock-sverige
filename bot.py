@@ -9,6 +9,8 @@ from config import settings
 from deadlock_api import DeadlockAPI
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+# httpx loggar varje förfrågan med hela URL:en på INFO, och Steams ResolveVanityURL har nyckeln i URL:en.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 EXTENSIONS = ("cogs.members", "cogs.leaderboard", "cogs.compare", "cogs.fun", "cogs.patches", "cogs.social", "cogs.live", "cogs.deep", "cogs.reports", "cogs.economy", "cogs.matchdata", "cogs.help")
 
@@ -17,7 +19,7 @@ class ForbundBot(commands.Bot):
     def __init__(self):
         # Bara slash-kommandon behövs: inga privilegierade intents.
         super().__init__(command_prefix=commands.when_mentioned, intents=discord.Intents.default())
-        self.api = DeadlockAPI(settings.api_key)
+        self.api = DeadlockAPI(settings.api_key, steam_key=settings.steam_api_key)
 
     def home_guild(self) -> discord.Guild | None:
         if settings.guild_id:
