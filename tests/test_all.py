@@ -615,6 +615,57 @@ def test_nemesis_counts_each_match_once_and_skips_internal_games():
     assert stats.hero_nemeses(us, min_games=10)["nemesis"] == []
 
 
+def test_hero_matchups_best_and_worst_against():
+    """Haze (1) mot Wraith (2) och Seven (3). Bara matcher där vi spelade Haze räknas."""
+    reset_db()
+    add_members(ALVA, BO, CLEO)
+
+    def game(match_id, who, hero, won, *opponents, start=None, team=0):
+        for d in who:
+            add_match(d, match_id, team=team, won=won, hero=hero, start=start)
+        with db.connect() as c:
+            c.executemany("INSERT INTO match_roster (match_id, account_id, team, hero_id) VALUES (?, ?, ?, ?)",
+                          [(match_id, ACC[d], team, hero) for d in who]
+                          + [(match_id, 900 + i, 1 - team, h) for i, h in enumerate(opponents)])
+
+    for i in range(3):
+        game(20 + i, [ALVA], 1, 1, 2, 3)                # Haze slår Wraith (och Seven) tre gånger
+    game(23, [BO], 1, 0, 2)                             # Bos Haze förlorar mot Wraith
+    for i in range(4):
+        game(30 + i, [ALVA], 1, 0, 3)                   # och Seven slår Haze fyra gånger
+    for i in range(3):
+        game(40 + i, [ALVA], 5, 0, 2)                   # annan hero: räknas inte för Haze
+    game(45, [ALVA], 1, 1, 3)                           # internmatch: räknas inte
+    add_match(CLEO, 45, team=1, won=0, hero=3)
+
+    us = {ACC[ALVA], ACC[BO], ACC[CLEO]}
+    result = stats.hero_matchups(us, 1)
+    assert [(r["hero_id"], r["games"], r["wins"], r["losses"]) for r in result["best"]] == [(2, 4, 3, 1)]
+    assert [(r["hero_id"], r["games"], r["wins"], r["losses"]) for r in result["worst"]] == [(3, 7, 3, 4)]
+    alva = stats.hero_matchups(us, 1, account_id=ACC[ALVA])
+    assert [(r["hero_id"], r["games"], r["wins"]) for r in alva["best"]] == [(2, 3, 3)], "bara Alvas matcher"
+    assert stats.hero_matchups(us, 1, min_games=5)["best"] == []
+    assert [(r["hero_id"], r["games"]) for r in stats.hero_matchups(us, 5)["worst"]] == [(2, 3)]
+
+    with db.connect() as c:
+        c.executemany("INSERT INTO heroes (hero_id, name, image, color) VALUES (?, ?, NULL, NULL)",
+                      [(1, "Haze"), (2, "Wraith"), (3, "Seven")])
+    html = site_client().get("/hero/haze").get_data(as_text=True)
+    assert "Bäst mot" in html and "Sämst mot" in html
+    assert "vann 3 av 4 möten" in html and "förlorade 4 av 7 möten" in html and "/hero/seven" in html
+
+    from cogs.deep import Deep
+    cog = Deep.__new__(Deep)
+    cog.bot = MagicMock()
+    cog.bot.api = FakeAPI({deadlock_api.HEROES_PATH: [{"id": 1, "name": "Haze"}, {"id": 2, "name": "Wraith"},
+                                                      {"id": 3, "name": "Seven"}]})
+    interaction = MagicMock()
+    interaction.response.send_message = AsyncMock()
+    asyncio.run(Deep.hero.callback(cog, interaction, "Haze", None, "totalt"))
+    fields = {f.name: f.value for f in interaction.response.send_message.call_args.kwargs["embed"].fields}
+    assert fields["Bäst mot"] == "**Wraith** 75 % (3/4)" and fields["Sämst mot"] == "**Seven** 57 % (4/7)"
+
+
 def test_refresh_rosters_fetches_missing_and_retries_young_matches():
     reset_db()
     add_members(ALVA)

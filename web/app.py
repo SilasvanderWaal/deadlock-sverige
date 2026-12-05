@@ -208,12 +208,14 @@ def create_app() -> Flask:
         period = request.args.get("period", "totalt")
         if period not in PERIODS:
             period = "totalt"
-        data = stats.site_hero(info["hero_id"], stats.since_ts(period))
-        against = stats.hero_nemeses(set(stats.public_member_names()), stats.since_ts(period))["all"].get(info["hero_id"])
+        since, public = stats.since_ts(period), set(stats.public_member_names())
+        data = stats.site_hero(info["hero_id"], since)
+        against = stats.hero_nemeses(public, since)["all"].get(info["hero_id"])
+        matchups = stats.hero_matchups(public, info["hero_id"], since)
         players = [rates(p) for p in data["players"]]
         total = rates({k: sum(p[k] for p in players) for k in ("games", "wins", "kills", "deaths", "assists")})
         return render_template("hero.html", info=info, players=players, recent=data["recent"], total=total, against=against,
-                               period=period, periods=PERIODS)
+                               matchups=matchups, matchup_min=stats.HERO_MATCHUP_MIN_GAMES, period=period, periods=PERIODS)
 
     @app.get("/medlem/<int:account_id>")
     def member(account_id: int):

@@ -163,7 +163,7 @@ class Social(commands.Cog):
 
 
 def hero_lines(rows: list[dict], heroes: dict[int, str], theirs: bool) -> str:
-    """En rad per hero: andel vunna mot oss (theirs) eller förlorade mot oss."""
+    """En rad per hero: andel vunna (theirs) eller förlorade, som `wins`/`losses` står i raderna."""
     out = []
     for r in rows:
         n = r["wins"] if theirs else r["losses"]

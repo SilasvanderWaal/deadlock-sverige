@@ -1409,6 +1409,7 @@ def site_player_allowed(account_id: int) -> bool:
 
 NEMESIS_MIN_GAMES = 2       # spelare möts sällan: 4 av 1273 motståndare hade mötts två gånger 2026-12-05
 HERO_NEMESIS_MIN_GAMES = 5  # heroes möts hela tiden: alla 44 hade minst tio möten 2026-12-05
+HERO_MATCHUP_MIN_GAMES = 3  # matchups för en enda hero: 30 matcher ger bara ~5 möten per motståndarhero
 ROSTER_RETRY_AGE = 2 * 86400  # matcher API:et inte hade: försök igen så här länge efter matchstart
 ROSTER_RETRY_EVERY = 3600
 ROSTERS_PER_RUN = 150         # backfill i omgångar: ~150 MB kvot per körning som mest
@@ -1462,21 +1463,26 @@ async def refresh_rosters(api, limit: int = ROSTERS_PER_RUN, now: int | None = N
     return saved
 
 
-def _opponents(us: set[int], since: int = 0, account_id: int | None = None):
+def _opponents(us: set[int], since: int = 0, account_id: int | None = None, our_hero: int | None = None):
     """Varje (motståndare, match) i våra matcher: [(account_id, hero_id, motståndaren vann, starttid)].
 
     `us` = medlemmarna som räknas (hemsidan: bara offentliga). `account_id` = bara den medlemmens matcher.
+    `our_hero` = bara matcher där en av oss spelade den heroen (matchups).
     Ett möte räknas en gång per match även om flera av oss spelade. Matcher där medlemmar spelade mot varandra
     hoppas över, och medlemmar räknas aldrig som motståndare.
     """
     members = {m["account_id"] for m in all_members()}
-    mine = lambda acc: acc in us and (account_id is None or acc == account_id)  # noqa: E731
+    def mine(r) -> bool:
+        return (r["account_id"] in us and (account_id is None or r["account_id"] == account_id)
+                and (our_hero is None or r["hero_id"] == our_hero))
+
     with db.connect() as c:
         ours = c.execute(
-            "SELECT match_id, account_id, team, won, start_time FROM matches WHERE start_time >= ? AND team IS NOT NULL",
+            "SELECT match_id, account_id, team, won, start_time, hero_id FROM matches "
+            "WHERE start_time >= ? AND team IS NOT NULL",
             (since,),
         ).fetchall()
-        match_ids = {r["match_id"] for r in ours if mine(r["account_id"])}
+        match_ids = {r["match_id"] for r in ours if mine(r)}
         roster = c.execute(
             f"SELECT match_id, account_id, team, hero_id FROM match_roster WHERE match_id IN ({','.join('?' * len(match_ids))})",
             list(match_ids),
@@ -1486,7 +1492,7 @@ def _opponents(us: set[int], since: int = 0, account_id: int | None = None):
     for r in ours:
         if r["match_id"] in match_ids:
             sides.setdefault(r["match_id"], set()).add(r["team"])
-            if mine(r["account_id"]):
+            if mine(r):
                 side[r["match_id"]] = (r["team"], r["won"], r["start_time"])
     out = []
     for p in roster:
@@ -1533,19 +1539,33 @@ def nemeses(us: set[int], since: int = 0, account_id: int | None = None,
 
 
 def hero_nemeses(us: set[int], since: int = 0, account_id: int | None = None,
-                 min_games: int = HERO_NEMESIS_MIN_GAMES, limit: int = 5) -> dict:
+                 min_games: int = HERO_NEMESIS_MIN_GAMES, limit: int = 5, our_hero: int | None = None) -> dict:
     """Motståndarnas heroes: vilka slår oss oftast och vilka vi slår. Spelare möts sällan, heroes hela tiden.
 
-    {nemesis, victims, all: {hero_id: rad}}, rader {hero_id, games, wins, losses} från motståndarens håll.
+    {nemesis, victims, all: {hero_id: rad}, met}, rader {hero_id, games, wins, losses} från motståndarens håll.
+    `our_hero` = bara matcher där vi spelade den heroen (se hero_matchups).
     """
     by: dict[int, dict] = {}
-    for _, hero_id, won, _ in _opponents(us, since, account_id):
+    for _, hero_id, won, _ in _opponents(us, since, account_id, our_hero):
         s = by.setdefault(hero_id, {"hero_id": hero_id, "games": 0, "wins": 0})
         s["games"] += 1
         s["wins"] += won
     rows = [s for s in by.values() if s["games"] >= min_games]
     nemesis, victims = _split(rows, limit)
-    return {"nemesis": nemesis, "victims": victims, "all": {r["hero_id"]: r for r in rows}}
+    return {"nemesis": nemesis, "victims": victims, "all": {r["hero_id"]: r for r in rows}, "met": len(by)}
+
+
+def hero_matchups(us: set[int], hero_id: int, since: int = 0, account_id: int | None = None,
+                  min_games: int = HERO_MATCHUP_MIN_GAMES, limit: int = 5) -> dict:
+    """Vilka motståndarheroes en av våra heroes är bäst och sämst mot, ur vårt perspektiv.
+
+    {best: [...], worst: [...], met: antal olika motståndarheroes}, rader {hero_id, games, wins, losses} där
+    wins = matcher vi vann mot den heron. Sorterat på andel, sedan antal; jämna och för få möten utelämnas.
+    """
+    result = hero_nemeses(us, since, account_id, min_games=min_games, limit=limit, our_hero=hero_id)
+    flip = lambda r: {**r, "wins": r["losses"], "losses": r["wins"]}  # noqa: E731
+    return {"best": [flip(r) for r in result["victims"]], "worst": [flip(r) for r in result["nemesis"]],
+            "met": result["met"]}
 
 
 def cached_player(account_id: int, max_age: int = PLAYER_CACHE_TTL) -> dict | None:

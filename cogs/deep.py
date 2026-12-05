@@ -13,6 +13,7 @@ from discord.ext import commands
 
 import stats
 from cogs.leaderboard import PERIOD_TEXT, Period
+from cogs.social import hero_lines
 from deadlock_api import SteamBusy, rank_image_url
 from embeds import hero_label
 
@@ -97,6 +98,18 @@ def player_embed(s: dict, heroes: dict[int, str]) -> discord.Embed:
     return embed
 
 
+def add_matchups(embed: discord.Embed, hero_id: int, heroes: dict[int, str], since: int,
+                 account_id: int | None = None) -> bool:
+    """Lägger till "Bäst mot" och "Sämst mot" (motståndarheroes) om det finns tillräckligt med möten."""
+    us = {m["account_id"] for m in stats.all_members()}
+    result = stats.hero_matchups(us, hero_id, since, account_id=account_id)
+    if result["best"]:
+        embed.add_field(name="Bäst mot", value=hero_lines(result["best"], heroes, True), inline=True)
+    if result["worst"]:
+        embed.add_field(name="Sämst mot", value=hero_lines(result["worst"], heroes, False), inline=True)
+    return bool(result["best"] or result["worst"])
+
+
 class Deep(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -131,7 +144,7 @@ class Deep(commands.Cog):
         name = hero_label(heroes, hero_id)
         board = stats.hero_board(hero_id, since)
         if medlem:
-            await self._member_on_hero(interaction, medlem, name, board, period)
+            await self._member_on_hero(interaction, medlem, name, board, period, hero_id, heroes, since)
             return
         if not board:
             await interaction.response.send_message(f"Ingen har spelat {name} under perioden. Stackars {name}.")
@@ -152,10 +165,11 @@ class Deep(commands.Cog):
             ),
             inline=False,
         )
-        embed.set_footer(text="K/D/A är snitt per match.")
+        add_matchups(embed, hero_id, heroes, since)
+        embed.set_footer(text=f"K/D/A är snitt per match. Bäst och sämst mot från {stats.HERO_MATCHUP_MIN_GAMES} möten.")
         await interaction.response.send_message(embed=embed)
 
-    async def _member_on_hero(self, interaction, member, name, board, period):
+    async def _member_on_hero(self, interaction, member, name, board, period, hero_id, heroes, since):
         row = next((r for r in board if r["discord_id"] == member.id), None)
         if row is None:
             await interaction.response.send_message(f"{member.display_name} har inte spelat {name} under perioden.")
@@ -167,6 +181,8 @@ class Deep(commands.Cog):
         embed.add_field(name="K/D/A per match", value=kda(row))
         embed.add_field(name="Senast spelad", value=f"<t:{row['last_played']}:R>")
         embed.add_field(name="Plats på servern", value=f"{place} av {len(board)} (efter antal matcher)")
+        if add_matchups(embed, hero_id, heroes, since, stats.get_account(member.id)):
+            embed.set_footer(text=f"Bäst och sämst mot från {stats.HERO_MATCHUP_MIN_GAMES} möten.")
         await interaction.response.send_message(embed=embed)
 
     async def _member_heroes(self, interaction, member, heroes, since, period):
