@@ -415,6 +415,21 @@ def test_challenges_paid_once():
     assert stats.balance(ALVA) == stats.START_BALANCE + sum(a["reward"] for a in first)
 
 
+def test_feeder_is_deaths_per_match_not_total():
+    reset_db()
+    add_members(ALVA, BO, CLEO)
+    for i in range(30):  # spelar mest: flest deaths totalt (180), men bara 6 per match
+        add_match(ALVA, 500 + i, deaths=6)
+    for i in range(5):   # färre matcher, 11 per match
+        add_match(BO, 600 + i, deaths=11)
+    for i in range(2):   # 20 per match, men för få matcher för att räknas
+        add_match(CLEO, 700 + i, deaths=20)
+    rows = stats.gravediggers(0)
+    assert [r["discord_id"] for r in rows] == [BO, ALVA]
+    assert rows[0]["avg_deaths"] == 11
+    assert stats.achievement_winners(0)["Feeder"] == BO
+
+
 def test_role_holders_follow_renamed_roles():
     reset_db()
     with db.connect() as c:  # sparat av en äldre version, under rollens gamla namn

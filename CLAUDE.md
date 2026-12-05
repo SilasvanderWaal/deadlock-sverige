@@ -113,7 +113,8 @@ i `deadlock_api.html_to_markdown`; `cogs/patches.py` sparar i tabellen `patches`
 - Bara slash-kommandon, inga privilegierade intents. Bara `discord.Intents.default()`.
 - `members.public_stats`: offentligt är standard (**ägarens beslut 2026-11-28**: statistiken är redan publik i API:et).
   Den som valt privat med `/synlighet` (`visibility_set_at` satt) får aldrig synas på hemsidan, inte ens som lagkamrat.
-- K/D och vinstprocent kräver minst 5 matcher i rankningar (`stats.MIN_GAMES_RATE`).
+- K/D, winrate och feeder kräver minst 5 matcher i rankningar (`stats.MIN_GAMES_RATE`). Feeder (`stats.gravediggers`,
+  hemsidans topplista, rollen) räknar deaths **per match**, aldrig totalt: totalen vinner alltid den som spelar mest.
 - Rank-roller kräver *Manage Roles* och att botens roll ligger över dem. Forum-taggar max 20 per kanal (Discord-gräns),
   vilket är färre än antalet hjältar: överskott utelämnas medvetet och rapporteras till användaren.
 - Lägg inte till hemligheter i git: `.env` och `data/` är gitignorerade.

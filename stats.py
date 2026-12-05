@@ -266,13 +266,19 @@ def leaderboard(since: int, metric: str = "vinster", direction: str = "högst", 
     return [dict(r) for r in rows]
 
 
-def gravediggers(since: int, limit: int = 5) -> list[dict]:
+def gravediggers(since: int, limit: int = 5, min_games: int = MIN_GAMES_RATE) -> list[dict]:
+    """Feeder-listan: flest deaths per match, inte totalt (totalen vinner alltid den som spelar mest).
+
+    Kräver minst `min_games` matcher, som K/D och winrate, så att en enda dålig match inte avgör.
+    """
     with db.connect() as c:
         rows = c.execute(
-            "SELECT mem.discord_id, COUNT(*) AS games, SUM(m.deaths) AS total_deaths, MAX(m.deaths) AS worst "
+            "SELECT mem.discord_id, COUNT(*) AS games, SUM(m.deaths) AS total_deaths, MAX(m.deaths) AS worst, "
+            "CAST(SUM(m.deaths) AS REAL) / COUNT(*) AS avg_deaths "
             "FROM members mem JOIN matches m ON m.account_id = mem.account_id "
-            "WHERE m.start_time >= ? GROUP BY mem.account_id ORDER BY total_deaths DESC LIMIT ?",
-            (since, limit),
+            "WHERE m.start_time >= ? GROUP BY mem.account_id HAVING COUNT(*) >= ? "
+            "ORDER BY avg_deaths DESC, games DESC LIMIT ?",
+            (since, min_games, limit),
         ).fetchall()
     return [dict(r) for r in rows]
 

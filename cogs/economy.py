@@ -24,7 +24,7 @@ COLOR, GOLD = 0x8B0000, 0xB8860B
 ROLE_COLORS = {"Veckans MVP": 0xB8860B, "Feeder": 0x2F2F2F, "Unstoppable": 0x2E7D32, "Tiltad": 0x5D4037}
 ROLE_VACANT = {
     "Veckans MVP": f"ingen den här veckan (kräver minst {stats.MIN_GAMES_RATE} matcher)",
-    "Feeder": "ingen den här veckan, för ingen dog en enda gång. Misstänkt.",
+    "Feeder": f"ingen den här veckan (kräver minst {stats.MIN_GAMES_RATE} matcher)",
     "Unstoppable": f"ingen den här veckan (kräver {stats.UNBEATEN_STREAK} vinster i rad)",
     "Tiltad": f"ingen den här veckan (kräver {stats.LOSS_ROLE_STREAK} förluster i rad), otroligt nog",
 }

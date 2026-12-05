@@ -65,8 +65,10 @@ def toplists(members: list[dict]) -> list[dict]:
          lambda m: f"{m['kd']:.2f}"),
         ("Flest matcher", "Någon borde kolla hur de mår", sorted(played, key=lambda m: (-m["games"], -m["wins"])),
          lambda m: str(m["games"])),
-        ("Feeder", "Flest deaths. Fiendelaget tackar", sorted(played, key=lambda m: (-m["deaths"], m["games"])),
-         lambda m: str(m["deaths"])),
+        # Per match, inte totalt: totalen vinner alltid den som spelar mest.
+        ("Feeder", "Flest deaths per match. Fiendelaget tackar",
+         sorted(rated, key=lambda m: (-m["deaths"] / m["games"], -m["games"])),
+         lambda m: f"{m['deaths'] / m['games']:.1f}/match"),
     ]
     return [{"title": t, "subtitle": s, "rows": [(m, fmt(m)) for m in rows[:3]]} for t, s, rows, fmt in lists]
 

@@ -86,25 +86,28 @@ class Leaderboard(commands.Cog):
             interaction, period, "kd", lambda r: f"{r['total_kills'] / max(r['total_deaths'], 1):.2f}"
         )
 
-    @app_commands.command(name="feeder", description="Vem dog mest? Någon måste ju vinna det här också")
+    @app_commands.command(name="feeder", description="Vem dör mest per match? Någon måste ju vinna det här också")
     @app_commands.describe(period="Tidsperiod")
     async def feeder(self, interaction: discord.Interaction, period: Period = "månad"):
         rows = stats.gravediggers(stats.since_ts(period))
         if not rows:
-            await interaction.response.send_message("Inga deaths alls under perioden. Antingen är ni odödliga eller så har ingen spelat.")
+            await interaction.response.send_message(
+                f"Ingen har spelat minst {stats.MIN_GAMES_RATE} matcher under perioden, så ingen feeder kan utses."
+            )
             return
         winner = rows[0]
         lines = [
-            f"{i + 1}. <@{r['discord_id']}>: {r['total_deaths']} deaths på {r['games']} matcher "
-            f"(snitt {r['total_deaths'] / r['games']:.1f}, värsta match {r['worst']})"
+            f"{i + 1}. <@{r['discord_id']}>: **{r['avg_deaths']:.1f}** deaths per match "
+            f"({r['total_deaths']} på {r['games']} matcher, värsta match {r['worst']})"
             for i, r in enumerate(rows)
         ]
         embed = discord.Embed(
             title=f"Feeder: {PERIOD_TEXT[period]}",
-            description=f"<@{winner['discord_id']}> är periodens feeder med {winner['total_deaths']} deaths. "
+            description=f"<@{winner['discord_id']}> är periodens feeder med {winner['avg_deaths']:.1f} deaths per match. "
             "Fiendelaget tackar för alla souls.\n\n" + "\n".join(lines),
             color=0x2F2F2F,
         )
+        embed.set_footer(text=f"Snitt per match. Minst {stats.MIN_GAMES_RATE} matcher krävs för att synas.")
         await interaction.response.send_message(embed=embed)
 
 

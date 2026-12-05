@@ -69,7 +69,7 @@ def build_weekly_report(heroes: dict[int, str], now: int | None = None) -> disco
     graves = stats.gravediggers(since, limit=1)
     if graves:
         r = graves[0]
-        add("Veckans feeder", f"<@{r['discord_id']}>: {r['total_deaths']} deaths på {r['games']} matcher. Fiendelaget tackar.")
+        add("Veckans feeder", f"<@{r['discord_id']}>: {r['avg_deaths']:.1f} deaths per match ({r['games']} matcher). Fiendelaget tackar.")
     climbs = stats.climbers(since)
     if climbs:
         lines = []

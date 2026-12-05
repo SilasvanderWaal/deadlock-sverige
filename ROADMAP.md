@@ -125,7 +125,7 @@ Veckomål, till exempel "vinn 3 matcher med en hjälte du aldrig spelat", som ko
 - **Not:** kan ge kronor om vadslagningen finns.
 
 ### Prestationsroller ✔ (roteras varje vecka)
-Roller som roteras automatiskt varje måndag: "Veckans MVP", "Feeder" (veckans flest deaths), "Unstoppable"
+Roller som roteras automatiskt varje måndag: "Veckans MVP", "Feeder" (veckans flest deaths per match), "Unstoppable"
 (5 vinster i rad) och "Tiltad" (3 förluster i rad). Hette tidigare Gravgrävare, Obesegrad och Förlustombud.
 - **Data:** återanvänd rollkoden från rank-badges i `profile_sync.py`.
 - **Not:** samma krav som rank-roller: *Manage Roles* och botens roll överst.

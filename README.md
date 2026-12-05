@@ -10,7 +10,7 @@
 | `/jämför spelare [med] [period]` | Jämför två personer sida vid sida |
 | `/topplista [period] [mått] [ordning]` | Vinster, matcher, K/D eller winrate, högst eller lägst |
 | `/winrate [period]`, `/kd [period]` | Högst och lägst i samma svar |
-| `/feeder [period]` | Flest deaths under perioden |
+| `/feeder [period]` | Flest deaths per match under perioden (minst 5 matcher) |
 | `/blame [medlem]` | Vems fel förlusten var, med en medskyldig lagkamrat och en slumpad ursäkt |
 | `/lagkamrater [medlem] [period]` | Bästa och sämsta duo-partner på servern, och vanligaste lagkamrater utanför |
 | `/stacks [period] [storlek]` | Serverns duos och trios rangordnade, plus pågående streaks |
@@ -97,7 +97,7 @@ automatiskt, men `/veckorapport` och `/patchpåverkan` fungerar ändå.
   senaste 30 dagarna (minus 5 % förvaltningsavgift). Ingen match inom ett dygn ger återbetalning. Vad på egen förlust
   är inte tillåtna.
 - **Utmaningar:** tre per vecka (måndag–söndag), dragna ur en pool. Klarade utmaningar belönas automatiskt.
-- **Prestationsroller:** *Veckans MVP*, *Feeder* (flest deaths), *Unstoppable* (5 vinster i rad) och *Tiltad*
+- **Prestationsroller:** *Veckans MVP*, *Feeder* (flest deaths per match), *Unstoppable* (5 vinster i rad) och *Tiltad*
   (3 förluster i rad) roteras varje måndag 09:00. Finns rollerna kvar under sina gamla namn (*Gravgrävare*,
   *Obesegrad*, *Förlustombud*) byter boten namn på dem vid nästa rotation.
   Kräver *Manage Roles* och att botens roll ligger ovanför dem, precis som rank-rollerna.
