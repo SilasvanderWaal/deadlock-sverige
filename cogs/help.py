@@ -6,16 +6,16 @@ COLOR = 0x8B0000
 
 # Rubrik per cog, i visningsordning. Listan byggs ur kommandoträdet, så nya kommandon kommer med automatiskt.
 SECTIONS = (
-    ("Members", "Medlemskap och akt"),
-    ("Leaderboard", "Rangordningar"),
+    ("Members", "Konto och profil"),
+    ("Leaderboard", "Topplistor"),
     ("Compare", "Jämförelser"),
-    ("Deep", "Djupare statistik"),
-    ("Social", "Lagkamrater och stackar"),
+    ("Deep", "Mer statistik"),
+    ("Social", "Lagkamrater och stacks"),
     ("Reports", "Rapporter och skam"),
     ("Live", "Just nu"),
-    ("Economy", "Förbundskronor och utmaningar"),
-    ("Fun", "Rättsväsende"),
-    ("Patches", "Patchnoter"),
+    ("Economy", "Kronor, bets och utmaningar"),
+    ("Fun", "Skuld"),
+    ("Patches", "Patch notes"),
     ("MatchData", "Om matchdata"),
 )
 HIDDEN = {"Help"}
@@ -58,10 +58,10 @@ class Help(commands.Cog):
             groups.setdefault(cog, []).append(f"{_usage(cmd, mention)}\n{cmd.description}")
 
         embed = discord.Embed(
-            title="Förbundets kommandoförteckning",
+            title="Kommandon",
             description=(
-                "Styrelsen har sammanställt samtliga tillåtna åtgärder. Hakparentes betyder valfritt. "
-                "Börja med `/länka` om du inte redan är registrerad."
+                "Allt boten kan göra. Hakparentes betyder valfritt. "
+                "Har du inte länkat ditt konto än? Börja med `/länka`."
             ),
             color=COLOR,
         )
@@ -70,14 +70,14 @@ class Help(commands.Cog):
         for cog in order:
             if cog in groups:
                 embed.add_field(name=headings.get(cog, "Övrigt"), value="\n".join(groups[cog])[:1024], inline=False)
-        embed.set_footer(text="Matchflöde, rankförändringar, patchnoter och veckorapport postas automatiskt.")
+        embed.set_footer(text="Matcher, rankändringar, patch notes och veckorapporten postas automatiskt.")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @app_commands.command(name="hjälp", description="Förteckning över botens kommandon")
+    @app_commands.command(name="hjälp", description="Alla botens kommandon")
     async def help_sv(self, interaction: discord.Interaction):
         await self._send(interaction)
 
-    @app_commands.command(name="help", description="Förteckning över botens kommandon")
+    @app_commands.command(name="help", description="Alla botens kommandon")
     async def help_en(self, interaction: discord.Interaction):
         await self._send(interaction)
 

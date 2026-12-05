@@ -31,9 +31,9 @@ class Compare(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @app_commands.command(name="jämför", description="Jämför två medlemmar sida vid sida")
+    @app_commands.command(name="jämför", description="Jämför två personer sida vid sida. Någon kommer att bli ledsen")
     @app_commands.describe(
-        spelare="Första medlemmen", med="Andra medlemmen (standard: du själv)", period="Tidsperiod"
+        spelare="Den ena", med="Den andra (standard: du själv)", period="Tidsperiod"
     )
     async def compare(
         self,
@@ -47,7 +47,7 @@ class Compare(commands.Cog):
         missing = [m.display_name for m in (spelare, other) if not accounts[m.id]]
         if missing:
             await interaction.response.send_message(
-                f"Akt saknas för: {', '.join(missing)}. De måste använda /länka först.", ephemeral=True
+                f"{', '.join(missing)} har inte länkat något konto än. Kör /länka först.", ephemeral=True
             )
             return
         since = stats.since_ts(period)
@@ -61,7 +61,7 @@ class Compare(commands.Cog):
             f"{'':<16}{na:<{W}}{nb:<{W}}",
             f"{'Rank':<16}{a['rank']:<{W}}{b['rank']:<{W}}",
             f"{'Matcher':<16}{a['games']:<{W}}{b['games']:<{W}}",
-            row("Vinstprocent", "winrate"),
+            row("Winrate", "winrate"),
             row("K/D", "kd"),
             row("Deaths/match", "deaths_pg"),
         ])
@@ -75,12 +75,12 @@ class Compare(commands.Cog):
             score[(spelare if a_better else other).display_name] += 1
         (n1, s1), (n2, s2) = score.items()
         if s1 == s2:
-            verdict = "Utslaget är oavgjort. Förbundet föreslår 1v1 mid."
+            verdict = "Helt jämnt. Det finns bara ett sätt att avgöra det här: 1v1 mid."
         else:
             winner, ws = (n1, s1) if s1 > s2 else (n2, s2)
-            verdict = f"Styrelsen finner {winner} statistiskt överlägsen i {ws} av 3 kategorier. Ingen har bett om en revansch."
+            verdict = f"{winner} vinner {ws} av 3 kategorier. Det är bara att gilla läget."
         embed = discord.Embed(
-            title=f"Jämförelseprotokoll: {PERIOD_TEXT[period]}", description=f"```\n{table}\n```\n{verdict}", color=0x8B0000
+            title=f"Jämförelse: {PERIOD_TEXT[period]}", description=f"```\n{table}\n```\n{verdict}", color=0x8B0000
         )
         await interaction.response.send_message(embed=embed)
 

@@ -7,28 +7,28 @@
 | `/länka` | Kopplar Discord-konto till Deadlock-konto (konto-ID, profil-länk eller Steam-namn), ger rank-badge och skapar profilpost |
 | `/synka` | Uppdaterar din rank-badge och profilpost direkt |
 | `/profil [medlem]` | Visar din eller någon annans statistik |
-| `/jämför spelare [med] [period]` | Jämför två medlemmar sida vid sida |
-| `/topplista [period] [mått] [ordning]` | Vinster, matcher, K/D eller vinstprocent, högst eller lägst |
-| `/vinstprocent [period]`, `/kd [period]` | Högst och lägst i samma svar |
-| `/gravgrävare [period]` | Flest dödsfall under perioden |
-| `/skuldfördelning [medlem]` | Formellt ansvarsprotokoll efter förlust, med medåtalad lagkamrat |
-| `/lagkamrater [medlem] [period]` | Bästa och sämsta duo-partner inom förbundet, och vanligaste lagkamrater utanför |
-| `/stackar [period] [storlek]` | Förbundets duos och trios rangordnade, plus pågående streaks |
-| `/hjälte [hjälte] [medlem] [period]` | Vem i förbundet som är bäst på en hjälte, en medlem på en hjälte, eller en medlems alla hjältar |
-| `/utmärkelser [period]` | Mest skada, mest skada tagen, mest souls, last hits, assists, bosskada, rekordmatcher |
-| `/match [match_id] [medlem]` | Matchprotokoll med alla tolv spelare och medlemmarnas bygge (standard: senaste matchen) |
-| `/veckorapport` | Senaste 7 dagarna: MVP, närvaro, gravgrävare, rankrörelser, loss streak, tragiskaste match, bästa duo |
+| `/jämför spelare [med] [period]` | Jämför två personer sida vid sida |
+| `/topplista [period] [mått] [ordning]` | Vinster, matcher, K/D eller winrate, högst eller lägst |
+| `/winrate [period]`, `/kd [period]` | Högst och lägst i samma svar |
+| `/feeder [period]` | Flest deaths under perioden |
+| `/blame [medlem]` | Vems fel förlusten var, med en medskyldig lagkamrat och en slumpad ursäkt |
+| `/lagkamrater [medlem] [period]` | Bästa och sämsta duo-partner på servern, och vanligaste lagkamrater utanför |
+| `/stacks [period] [storlek]` | Serverns duos och trios rangordnade, plus pågående streaks |
+| `/hero [hero] [medlem] [period]` | Vem på servern som är bäst på en hero, en person på en hero, eller någons alla heroes |
+| `/utmärkelser [period]` | Awards: mest hero damage, mest damage taken, mest souls, last hits, assists, bosskada, rekordmatcher |
+| `/match [match_id] [medlem]` | En hel match med alla tolv spelare och våra builds (standard: senaste matchen) |
+| `/veckorapport` | Senaste 7 dagarna: MVP, flest matcher, feeder, rankändringar, loss streak, tragiskaste match, bästa duo |
 | `/skam [period]` | Skamväggen: längsta loss streaks, pågående streaks, och motvilligt den längsta win streaken |
-| `/patchpåverkan [patch]` | Vinstprocent 14 dagar före och efter en patch, per medlem och per hjälte |
-| `/satsa medlem utfall belopp` | Satsa förbundskronor på en medlems nästa match (vinst eller förlust) |
-| `/plånbok [medlem]` | Saldo, öppna vad och förbundets rikaste |
-| `/vad` | Alla öppna vad |
+| `/patchpåverkan [patch]` | Winrate 14 dagar före och efter en patch, per person och per hero |
+| `/satsa medlem utfall belopp` | Betta kronor på någons nästa match (vinst eller förlust) |
+| `/plånbok [medlem]` | Saldo, öppna bets och vem som är rikast |
+| `/bets` | Alla öppna bets |
 | `/utmaningar` | Veckans tre utmaningar och hur det går |
 | `/spelar-nu` | Medlemmar i pågående match (om matchen syns i spelets Watch-flik) och när resten spelade senast |
 | `/patchnotes [patch] [hela]` | Valves patchnoter, senaste eller valfri äldre (autocomplete) |
 
 Data kommer från [Deadlock API](https://api.deadlock-api.com/docs) och lagras i SQLite.
-K/D och vinstprocent kräver minst 5 matcher för att en medlem ska synas i rankingar.
+K/D och winrate kräver minst 5 matcher för att en medlem ska synas i rankingar.
 
 ## 1. Skapa Discord-applikationen
 
@@ -90,14 +90,16 @@ automatiskt, men `/veckorapport` och `/patchpåverkan` fungerar ändå.
 - **Veckorapporten** går måndagar från 09:00 svensk tid och täcker de senaste 7 dagarna.
 - **Patchpåverkan** postas en gång per patch, när patchen är en vecka gammal.
 
-## 3e. Förbundskronor, utmaningar och prestationsroller
+## 3e. Kronor, bets, utmaningar och prestationsroller
 
-- **Vadslagning:** alla börjar med 1 000 kr och får 100 kr i veckobidrag på måndagar. Ett vad avgörs av medlemmens
+- **Bets:** alla börjar med 1 000 kr och får 100 kr i veckobidrag på måndagar. Ett vad avgörs av medlemmens
   *nästa* match, alltså den första som startar efter att vadet lades. Oddsen bygger på medlemmens vinstprocent
   senaste 30 dagarna (minus 5 % förvaltningsavgift). Ingen match inom ett dygn ger återbetalning. Vad på egen förlust
   är inte tillåtna.
 - **Utmaningar:** tre per vecka (måndag–söndag), dragna ur en pool. Klarade utmaningar belönas automatiskt.
-- **Prestationsroller:** *Veckans MVP*, *Gravgrävare*, *Obesegrad* och *Förlustombud* roteras varje måndag 09:00.
+- **Prestationsroller:** *Veckans MVP*, *Feeder* (flest deaths), *Unstoppable* (5 vinster i rad) och *Tiltad*
+  (3 förluster i rad) roteras varje måndag 09:00. Finns rollerna kvar under sina gamla namn (*Gravgrävare*,
+  *Obesegrad*, *Förlustombud*) byter boten namn på dem vid nästa rotation.
   Kräver *Manage Roles* och att botens roll ligger ovanför dem, precis som rank-rollerna.
 
 Avgjorda vad, klarade utmaningar och veckans roller postas i rapportkanalen (`REPORT_CHANNEL_ID` eller `MATCH_CHANNEL_ID`).
@@ -154,9 +156,9 @@ med automatisk uppdatering och säkerhetskopiering. Se `deploy/README.md`. Vill 
 databas som boten. Alla länkade medlemmar syns som standard, eftersom statistiken redan är publik i Deadlock API.
 Den som inte vill synas kör `/synlighet läge:privat` och försvinner då helt från sidan, även som lagkamrat.
 
-- Ett register med topplistor per period och en akt per medlem (hjältar, senaste matcher, stackar).
-- Klicka på en match i en akt för hela protokollet: souls-skillnad över tid, lagjämförelse, scoreboard
-  (översikt, strid, precision, ekonomi, bygge), dödsregister, fällda mål, soulskällor och köphistorik. Matchen
+- Topplistor per period och en sida per medlem (heroes, senaste matcher, stacks).
+- Klicka på en match för alla detaljer: souls-skillnad över tid, lagjämförelse, scoreboard
+  (Overview, Combat, Accuracy, Economy, Build), vem dödade vem, objectives, soulskällor och köphistorik. Matchen
   hämtas från Deadlock API första gången någon öppnar den och sparas sedan, så hemsidan behöver nå internet.
 - Mörkt läge är standard. Ett eget val sparas i webbläsaren.
 - Namnen är medlemmarnas visningsnamn på servern. De sparas vid profilsynken, så en ny medlem får sitt namn

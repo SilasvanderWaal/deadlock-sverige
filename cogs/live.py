@@ -68,15 +68,15 @@ def add_missing_players(group: dict, details: dict, discord_ids: dict[int, int])
 
 def verdict(group: dict) -> str:
     if group["won"]:
-        return "Förbundet noterar en vinst. Den har arkiverats som avvikelse."
+        return "En vinst. Ingen vet riktigt hur, men vi tar den."
     worst = max(group["players"], key=lambda p: (p["deaths"], -p["kills"]))
     kd = worst["kills"] / max(worst["deaths"], 1)
     if worst["deaths"] >= BAD_DEATHS or kd < BAD_KD:
         return (
-            f"**Förlustärende {datetime.now().year}/{group['match_id'] % 10000:04d}**: "
-            f"{worst['deaths']} dödsfall, <@{worst['discord_id']}>. Ärendet är under utredning."
+            f"Förlust. <@{worst['discord_id']}> dog {worst['deaths']} gånger. "
+            "Fiendelaget tackar för alla gratis souls."
         )
-    return "Förlust registrerad. Styrelsen har tagit del av den och går vidare med sitt liv."
+    return "Förlust. Det händer. Ganska ofta, faktiskt."
 
 
 def match_embed(group: dict, details: dict | None, heroes: dict[int, str]) -> discord.Embed:
@@ -96,7 +96,7 @@ def match_embed(group: dict, details: dict | None, heroes: dict[int, str]) -> di
         )
     if len(group["players"]) > 1 and players:
         top = max(group["players"], key=lambda p: players.get(p["account_id"], {}).get("player_damage", 0))
-        embed.add_field(name="Protokollanteckning", value=f"Mest hero damage i stacken: <@{top['discord_id']}>.", inline=False)
+        embed.add_field(name="Stackens carry", value=f"Mest hero damage: <@{top['discord_id']}>.", inline=False)
     footer = f"Match {group['match_id']}"
     if not players:
         footer += " · Detaljstatistik saknades i API:et"
@@ -109,14 +109,14 @@ def rank_message(change: dict) -> str:
     who = f"<@{change['discord_id']}>"
     if not old and new:
         return (
-            f"**Kalibreringen är avslutad.** Efter noggrann prövning placeras {who} i **{stats.rank_label(new)}**. "
-            "Styrelsen gratulerar, eller beklagar, beroende på förväntningarna."
+            f"**Placement klar.** {who} hamnade i **{stats.rank_label(new)}**. "
+            "Grattis eller kondoleanser, du vet själv vilket."
         )
     if old and not new:
-        return f"{who} har förlorat sin rank. Styrelsen avstår från kommentar."
+        return f"{who} har tappat sin rank helt. Aj."
     if new > old:
-        return f"Styrelsen noterar att {who} befordrats från {stats.rank_label(old)} till **{stats.rank_label(new)}**. Beslutet kan inte överklagas."
-    return f"{who} har degraderats från {stats.rank_label(old)} till **{stats.rank_label(new)}**. Ärendet har arkiverats under § 7, Tyngdlagen."
+        return f"{who} rankade upp från {stats.rank_label(old)} till **{stats.rank_label(new)}**. Snyggt, njut medan det varar."
+    return f"{who} derankade från {stats.rank_label(old)} till **{stats.rank_label(new)}**. Det som går upp måste komma ner."
 
 
 class Live(commands.Cog):
@@ -198,7 +198,7 @@ class Live(commands.Cog):
             await channel.send(embed=embed)
             stats.mark_rank_announced(change["account_id"], change["new"])
 
-    @app_commands.command(name="spelar-nu", description="Vilka medlemmar spelar just nu, och när spelade resten senast?")
+    @app_commands.command(name="spelar-nu", description="Vem spelar just nu, och när spelade resten senast?")
     async def playing_now(self, interaction: discord.Interaction):
         await interaction.response.defer()
         members = stats.all_members()
@@ -209,7 +209,7 @@ class Live(commands.Cog):
             log.exception("Aktiva matcher misslyckades")
             live = None
         heroes = await self.bot.api.hero_names()
-        embed = discord.Embed(title="Närvarorapport", color=LOSS_COLOR)
+        embed = discord.Embed(title="Vem spelar?", color=LOSS_COLOR)
         live_ids = set()
         if live:
             lines = []
@@ -242,9 +242,9 @@ class Live(commands.Cog):
                 inline=False,
             )
         if live is None:
-            embed.description = "API:et svarade inte om pågående matcher. Arkivet nedan gäller ändå."
+            embed.description = "API:et svarade inte om pågående matcher. Listan nedan stämmer ändå."
         elif not live:
-            embed.description = "Ingen medlem syns i en pågående match. Förbundet ser bara matcher i spelets Watch-flik (topp 200)."
+            embed.description = "Ingen syns i en pågående match. Boten ser bara matcher i spelets Watch-flik (topp 200), och dit når ingen av oss."
         await interaction.followup.send(embed=embed)
 
 

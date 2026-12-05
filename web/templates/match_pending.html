@@ -4,7 +4,7 @@
 <section class="intro">
   <h1>Match {{ info.match_id }}</h1>
   {% if problem == "error" %}
-    <p class="lede">Deadlock API svarade inte när protokollet skulle hämtas. Ladda om sidan om en stund.</p>
+    <p class="lede">Deadlock API svarade inte när matchen skulle hämtas. Ladda om sidan om en stund.</p>
   {% else %}
     <p class="lede">Matchen är inte analyserad än. API:et får matcher först när någon skickar in dem, vilket kan ta
       från några minuter till ett dygn. Kom tillbaka senare, eller kör <code>/matchdata</code> i Discord för att se hur
@@ -14,8 +14,8 @@
 
 <section class="panel">
   <header class="panel__head">
-    <h2>Det förbundet redan vet</h2>
-    <p class="muted">Ur matchhistoriken, för medlemmar med offentlig akt.</p>
+    <h2>Det vi redan vet</h2>
+    <p class="muted">Från matchhistoriken, för spelare med offentlig statistik.</p>
   </header>
   <ul class="partners">
     {% for acc, r in info.public.items() %}

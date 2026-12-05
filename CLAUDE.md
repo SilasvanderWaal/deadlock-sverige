@@ -53,12 +53,14 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   så omstarter inte dubblerar), patchpåverkan när en patch är 7–10 dagar gammal (`patches.impact_posted`).
   `rank_history` får en rad per ny badge (baslinje från `ranks` vid `db.init()`) och driver "rankrörelser".
   Streaks räknas i `stats._runs`. Kräver `tzdata` (python:slim saknar tidszonsdata).
-- `cogs/economy.py`: förbundskronor (`wallets`), vadslagning (`bets`), veckans utmaningar (`stats.CHALLENGES`,
+- `cogs/economy.py`: kronor (`wallets`), bets (`bets`), veckans utmaningar (`stats.CHALLENGES`,
   dras seedat på ISO-veckan; utbetalda i `challenge_done`) och prestationsroller som **roteras varje vecka**
   (ägarens beslut, inte månadsvis). Rollinnehavare sparas i `role_holders`, eftersom boten utan medlems-intent inte
-  kan lista vem som har en roll. Ett vad avgörs av första matchen med `start_time >= placed_at`, så en pågående match
+  kan lista vem som har en roll. Rollerna heter Veckans MVP, Feeder, Unstoppable och Tiltad (`stats.ACHIEVEMENT_ROLES`);
+  de tidigare namnen ligger i `stats.LEGACY_ROLE_NAMES`, så en gammal Discord-roll byter namn och gamla innehavare
+  i `role_holders` hittas. Ett bet avgörs av första matchen med `start_time >= placed_at`, så en pågående match
   kan inte bettas på. Saldo debiteras villkorat (`balance >= stake`) och vad avgörs med `status = 'open'` i villkoret.
-- `cogs/deep.py`: `/hjälte` (ur `matches`), `/utmärkelser` (ur tabellen `scoreboard`, som fylls av
+- `cogs/deep.py`: `/hero` (ur `matches`), `/utmärkelser` (ur tabellen `scoreboard`, som fylls av
   `stats.refresh_scoreboards` i det timvisa jobbet: `len(stats.AWARDS)` × 3 perioder anrop, ~2 MB analytics-kvot styck).
 - `cogs/help.py`: `/hjälp` och `/help` listar kommandoträdet grupperat per cog. En ny cog behöver en rubrik i
   `help.SECTIONS`, annars hamnar den under "Övrigt".
@@ -98,13 +100,16 @@ i `deadlock_api.html_to_markdown`; `cogs/patches.py` sparar i tabellen `patches`
 ## Konventioner
 
 - Svenska i all användarvänd text, kommentarer och docstrings. Koden (identifierare) är engelska.
-  **Undantag (ägarens beslut 2026-11-28):** på hemsidans statistiksidor har mått och kolumnrubriker spelets engelska
-  namn (Hero damage, Kill participation, Lane creeps ...), eftersom de svenska översättningarna var svåra att förstå.
-  Rubriker, löptext och förklaringar (`title` på kolumnrubriker) är fortfarande svenska. Gäller även boten
-  (matchflödet, `/match`, utmärkelser, `/jämför`). Ordet "svit" används inte: det heter streak (win/loss streak).
-- **Tonen är deadpan byråkrati:** "styrelsen", "protokoll", "akt", paragrafer, förlust som juridiskt ärende. Mörk humor och
-  ölskämt är välkomna men aldrig utropstecken eller smileys i regeltext, och skämten riktas mot spel och förluster,
-  aldrig mot grupper av människor. Ändra inte tonen utan att fråga.
+  **Engelska gamingord (ägarens beslut 2026-11-28, utvidgat 2026-12-05):** där den svenska översättningen låter
+  konstig används det engelska ordet, även i löptext, i kommandonamn och i rollnamn: feeder, stacks, winrate, hero,
+  build, deaths, bets, awards, placement, carry, tilt, plus spelets mått (Hero damage, Kill participation,
+  Lane creeps ...). Vanliga svenska ord som fungerar (vinster, matcher, lagkamrater, topplista) står kvar. Det heter
+  streak (win/loss streak), aldrig "svit". Gäller både boten och hemsidan.
+- **Tonen är vardaglig, med humor, gärna mörk (ägarens beslut 2026-12-05):** skriv som en kompis i Discord, inte som
+  en myndighet. Den tidigare byråkratiska tonen ("styrelsen", "protokoll", "akt", "förbundet", paragrafer, förlust
+  som juridiskt ärende) är avskaffad: använd den inte. Ölskämt och galghumor om förluster, deaths och ranktapp är
+  välkomna. Skämten riktas mot spel, förluster och statistik, aldrig mot grupper av människor eller någons person.
+  Inga utropstecken eller smileys i regel- och hjälptext. Ändra inte tonen utan att fråga.
 - Bara slash-kommandon, inga privilegierade intents. Bara `discord.Intents.default()`.
 - `members.public_stats`: offentligt är standard (**ägarens beslut 2026-11-28**: statistiken är redan publik i API:et).
   Den som valt privat med `/synlighet` (`visibility_set_at` satt) får aldrig synas på hemsidan, inte ens som lagkamrat.

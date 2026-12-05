@@ -26,11 +26,11 @@ Bästa och sämsta duo-partner efter vinstprocent när medlemmen spelat tillsamm
 - **Ton:** "Styrelsen rekommenderar att X och Y aldrig köar tillsammans igen."
 - **Not:** filtrera fram medlemmar på servern, men visa gärna även okända lagkamrater som "icke-medlem".
 
-### Mate-stats i `/skuldfördelning` ✔
+### Mate-stats i `/blame` ✔
 Skuldprotokollet pekar ut lagkamraten med sämst gemensam statistik. Står redan på önskelistan i CLAUDE.md.
 - **Beror på:** samma anrop som `/lagkamrater`; bygg dem tillsammans.
 
-### Serverstack-statistik ✔ (`/stackar`)
+### Serverstack-statistik ✔ (`/stacks`)
 När två eller fler medlemmar har samma `match_id` i `matches` var det en serverstack.
 - Bästa duo och trio på servern, sämsta femstack, nuvarande loss streak för stacken.
 - **Data:** finns redan i vår databas, inga nya anrop.
@@ -66,7 +66,7 @@ Byggt i `cogs/deep.py`. Lärdomar: `RANK_NAMES` var fel för tier 3–7 och är 
 (rankfärgerna kommer nu också därifrån). Scoreboarden ger ett mått per anrop. `/match` gick att bygga eftersom
 bulk-metadata ger alla tolv spelare med items för ~160 kB.
 
-### `/hjälte [hjälte] [medlem] [period]` ✔
+### `/hero [hero] [medlem] [period]` ✔
 Statistik per hjälte, och vem på servern som är bäst på en viss hjälte.
 - Titel: "Förbundets ansvarige för Haze".
 - **Data:** `hero_totals` (finns redan). Autocomplete på hjältenamn från `api.hero_names()`.
@@ -93,7 +93,7 @@ statistikfunktioner kan återanvändas. Rankrörelser kräver `rank_history`, so
 2026-11-28 finns inte.
 
 ### Veckorapport ✔ (`/veckorapport` + automatiskt måndagar)
-Schemalagd post varje måndag: veckans MVP, gravgrävare, största klättrare, längsta loss streak, "veckans mest tragiska match".
+Schemalagd post varje måndag: veckans MVP, feeder, största klättrare, längsta loss streak, "veckans mest tragiska match".
 - **Data:** allt finns i `matches` och `ranks`; återanvänd `stats.leaderboard` och `stats.gravediggers`.
 - **Ny inställning:** `REPORT_CHANNEL_ID` (eller återanvänd patchkanalen).
 - **Not:** spara när senaste rapporten skickades, så att en omstart inte ger dubbla rapporter.
@@ -113,7 +113,7 @@ Nuvarande vinst- och loss streaks, och en skamvägg för den längsta loss strea
 Byggt i `cogs/economy.py`. Ändringar mot planen: vadslagningen gäller medlemmens **nästa match** i stället för en
 pågående (API:et ser nästan aldrig pågående matcher), och prestationsrollerna roteras **varje vecka** (ägarens beslut).
 
-### Vadslagning med förbundskronor ✔ (på nästa match, `/satsa`)
+### Bets med kronor ✔ (på nästa match, `/satsa`)
 Medlemmar satsar låtsasvaluta på att en pågående match slutar i vinst eller förlust. Vadet avgörs automatiskt från matchhistoriken.
 - **Beror på:** `/spelar-nu` och matchresultatflödet.
 - **Ny tabell:** saldon och vad.
@@ -122,11 +122,11 @@ Medlemmar satsar låtsasvaluta på att en pågående match slutar i vinst eller 
 ### Utmaningar ✔ (`/utmaningar`)
 Veckomål, till exempel "vinn 3 matcher med en hjälte du aldrig spelat", som kontrolleras automatiskt.
 - **Data:** `matches` + `hero_totals`.
-- **Not:** kan ge förbundskronor om vadslagningen finns.
+- **Not:** kan ge kronor om vadslagningen finns.
 
 ### Prestationsroller ✔ (roteras varje vecka)
-Roller som roteras automatiskt varje måndag: "Veckans MVP", "Gravgrävare" (veckans flest dödsfall), "Obesegrad"
-(5 vinster i rad) och "Förlustombud" (3 förluster i rad).
+Roller som roteras automatiskt varje måndag: "Veckans MVP", "Feeder" (veckans flest deaths), "Unstoppable"
+(5 vinster i rad) och "Tiltad" (3 förluster i rad). Hette tidigare Gravgrävare, Obesegrad och Förlustombud.
 - **Data:** återanvänd rollkoden från rank-badges i `profile_sync.py`.
 - **Not:** samma krav som rank-roller: *Manage Roles* och botens roll överst.
 

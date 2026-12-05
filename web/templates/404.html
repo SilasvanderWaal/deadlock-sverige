@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Akten saknas{% endblock %}
+{% block title %}Hittades inte{% endblock %}
 {% block content %}
 <section class="intro">
-  <p class="eyebrow">Ärende 404</p>
-  <h1>Akten saknas</h1>
-  <p class="lede">Den efterfrågade akten finns inte i det offentliga registret. Antingen existerar den inte,
-    eller så är den sekretessbelagd. Styrelsen bekräftar inget av alternativen.</p>
-  <p><a class="back" href="{{ url_for('index') }}">Till registret</a></p>
+  <p class="eyebrow">404</p>
+  <h1>Här finns ingenting</h1>
+  <p class="lede">Sidan finns inte, eller så är den privat. Vi säger inte vilket. Lite som din K/D:
+    bäst att inte fråga.</p>
+  <p><a class="back" href="{{ url_for('index') }}">Alla spelare</a></p>
 </section>
 {% endblock %}

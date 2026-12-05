@@ -18,9 +18,9 @@ METRICS = {
     "vinster": "wins",
     "matcher": "games",
     "kd": "(CAST(total_kills AS REAL) / MAX(total_deaths, 1))",
-    "vinstprocent": "(CAST(wins AS REAL) / games)",
+    "winrate": "(CAST(wins AS REAL) / games)",
 }
-RATE_METRICS = {"kd", "vinstprocent"}
+RATE_METRICS = {"kd", "winrate"}
 MIN_GAMES_RATE = 5  # färre matcher än så gör kvoter till brus
 DIRECTIONS = {"högst": "DESC", "lägst": "ASC"}
 
@@ -41,7 +41,7 @@ def parse_account_id(text: str) -> int | None:
 
 def rank_label(badge: int | None) -> str:
     if not badge:
-        return "Orankad"
+        return "Unranked"
     tier, sub = divmod(int(badge), 10)
     if 1 <= tier <= len(RANK_NAMES):
         return f"{RANK_NAMES[tier - 1]} {sub}" if sub else RANK_NAMES[tier - 1]
@@ -370,14 +370,14 @@ def last_match_teammates(account_id: int) -> list[dict]:
 
 # (API-mått, utmärkelse, format). Varje mått är ett anrop per period; håll listan kort.
 AWARDS = [
-    ("avg_player_damage_per_match", "Mest hero damage per match", "{:.0f}"),
-    ("avg_damage_taken_per_match", "Frontlinjens martyr (mest damage taken)", "{:.0f}"),
-    ("avg_net_worth_per_match", "Förbundets kapitalist (mest souls)", "{:.0f}"),
-    ("avg_last_hits_per_match", "Flitigaste farmare (last hits)", "{:.1f}"),
-    ("avg_assists_per_match", "Mest osjälviska (assists)", "{:.1f}"),
-    ("avg_boss_damage_per_match", "Objektivfokus (objective damage)", "{:.0f}"),
-    ("max_kills_per_match", "Största enskilda insats (kills i en match)", "{:.0f}"),
-    ("max_deaths_per_match", "Mörkaste enskilda kväll (flest deaths i en match)", "{:.0f}"),
+    ("avg_player_damage_per_match", "Damage dealer (hero damage)", "{:.0f}"),
+    ("avg_damage_taken_per_match", "Boxningssäcken (damage taken)", "{:.0f}"),
+    ("avg_net_worth_per_match", "Soul-miljonären (souls)", "{:.0f}"),
+    ("avg_last_hits_per_match", "Farmbonden (last hits)", "{:.1f}"),
+    ("avg_assists_per_match", "Assist-kungen (assists)", "{:.1f}"),
+    ("avg_boss_damage_per_match", "Spelar faktiskt objectives (objective damage)", "{:.0f}"),
+    ("max_kills_per_match", "Bästa matchen (flest kills i en match)", "{:.0f}"),
+    ("max_deaths_per_match", "Värsta kvällen (flest deaths i en match)", "{:.0f}"),
 ]
 
 
@@ -623,7 +623,7 @@ def mark_impact_posted(link: str) -> None:
         c.execute("UPDATE patches SET impact_posted = 1 WHERE link = ?", (link,))
 
 
-# --- förbundskronor och vadslagning --------------------------------------------
+# --- kronor och bets --------------------------------------------------------
 
 START_BALANCE = 1000
 WEEKLY_ALLOWANCE = 100
@@ -685,9 +685,9 @@ def place_bet(bettor_id: int, target_id: int, outcome: int, stake: int, now: int
     now = now or int(time.time())
     target_account = get_account(target_id)
     if not target_account:
-        raise BetError("Medlemmen saknar akt och kan inte bli föremål för vadslagning.")
+        raise BetError("Den personen har inte länkat något konto, så det finns inget att betta på.")
     if bettor_id == target_id and outcome == 0:
-        raise BetError("Vad på egen förlust är inte tillåtna. Styrelsen litar inte på någon.")
+        raise BetError("Du kan inte betta på din egen förlust. Snyggt försök.")
     if stake < MIN_STAKE:
         raise BetError(f"Minsta insats är {MIN_STAKE} kronor.")
     odds = odds_for(target_account, outcome, now)
@@ -696,14 +696,14 @@ def place_bet(bettor_id: int, target_id: int, outcome: int, stake: int, now: int
         if c.execute(
             "SELECT 1 FROM bets WHERE bettor_id = ? AND target_id = ? AND status = 'open'", (bettor_id, target_id)
         ).fetchone():
-            raise BetError("Du har redan ett öppet vad på den medlemmen. Invänta utgången.")
+            raise BetError("Du har redan ett öppet bet på den personen. Vänta tills det är avgjort.")
         # Villkorad debitering: saldot kan inte bli negativt ens om två vad läggs samtidigt.
         cur = c.execute(
             "UPDATE wallets SET balance = balance - ? WHERE discord_id = ? AND balance >= ?", (stake, bettor_id, stake)
         )
         if cur.rowcount == 0:
             have = c.execute("SELECT balance FROM wallets WHERE discord_id = ?", (bettor_id,)).fetchone()["balance"]
-            raise BetError(f"Otillräckligt saldo. Du har {have} kronor.")
+            raise BetError(f"Du har inte råd. Du har {have} kronor.")
         bet_id = c.execute(
             "INSERT INTO bets (bettor_id, target_id, outcome, stake, odds, placed_at) VALUES (?, ?, ?, ?, ?, ?)",
             (bettor_id, target_id, outcome, stake, odds, now),
@@ -811,7 +811,7 @@ def _games(c, acc, since, until):
 # id: (text, mål, belöning, mätfunktion). Varje vecka dras CHALLENGES_PER_WEEK av dem.
 CHALLENGES = {
     "ny_hjalte": ("Vinn 3 matcher med en hjälte du aldrig spelat före veckan", 3, 400, _wins_on_new_hero),
-    "stack": ("Spela 5 matcher i samma lag som en annan medlem", 5, 200, _stack_games),
+    "stack": ("Spela 5 matcher i samma lag som någon annan från servern", 5, 200, _stack_games),
     "felfri": ("Vinn en match utan att dö", 1, 400, _deathless_wins),
     "svit": ("Vinn 3 matcher i rad", 3, 300, _win_run),  # id:t är sparat i challenge_done: byt inte namn
     "kills": ("Gör minst 15 kills i en och samma match", 15, 250, _max_kills),
@@ -869,9 +869,11 @@ def award_challenges(week: str, since: int, until: int) -> list[dict]:
 
 # --- prestationsroller ---------------------------------------------------------------
 
-ACHIEVEMENT_ROLES = ["Veckans MVP", "Gravgrävare", "Obesegrad", "Förlustombud"]
-UNBEATEN_STREAK = 5   # vinster i rad under veckan för Obesegrad
-LOSS_ROLE_STREAK = 3  # förluster i rad under veckan för Förlustombud
+ACHIEVEMENT_ROLES = ["Veckans MVP", "Feeder", "Unstoppable", "Tiltad"]
+# Tidigare namn (2026-12-05): finns rollen kvar i Discord byts namnet, och gamla innehavare följer med.
+LEGACY_ROLE_NAMES = {"Feeder": "Gravgrävare", "Unstoppable": "Obesegrad", "Tiltad": "Förlustombud"}
+UNBEATEN_STREAK = 5   # vinster i rad under veckan för Unstoppable
+LOSS_ROLE_STREAK = 3  # förluster i rad under veckan för Tiltad
 
 
 def achievement_winners(since: int) -> dict[str, int | None]:
@@ -880,25 +882,34 @@ def achievement_winners(since: int) -> dict[str, int | None]:
     mvp = leaderboard(since, "kd", "högst", limit=1)
     winners["Veckans MVP"] = mvp[0]["discord_id"] if mvp else None
     graves = gravediggers(since, limit=1)
-    winners["Gravgrävare"] = graves[0]["discord_id"] if graves else None
+    winners["Feeder"] = graves[0]["discord_id"] if graves else None
     runs = all_streaks(since)
     best = max(runs, key=lambda r: r["longest_win"], default=None)
     if best and best["longest_win"] >= UNBEATEN_STREAK:
-        winners["Obesegrad"] = best["discord_id"]
+        winners["Unstoppable"] = best["discord_id"]
     worst = max(runs, key=lambda r: r["longest_loss"], default=None)
     if worst and worst["longest_loss"] >= LOSS_ROLE_STREAK:
-        winners["Förlustombud"] = worst["discord_id"]
+        winners["Tiltad"] = worst["discord_id"]
     return winners
 
 
+def _role_names(role: str) -> tuple[str, ...]:
+    return (role, LEGACY_ROLE_NAMES[role]) if role in LEGACY_ROLE_NAMES else (role,)
+
+
 def role_holders(role: str) -> list[int]:
+    """Innehavare, även de som sparades under rollens tidigare namn."""
+    names = _role_names(role)
     with db.connect() as c:
-        return [r["discord_id"] for r in c.execute("SELECT discord_id FROM role_holders WHERE role = ?", (role,))]
+        return [r["discord_id"] for r in c.execute(
+            f"SELECT DISTINCT discord_id FROM role_holders WHERE role IN ({','.join('?' * len(names))})", names
+        )]
 
 
 def set_role_holder(role: str, discord_id: int | None) -> None:
+    names = _role_names(role)
     with db.connect() as c:
-        c.execute("DELETE FROM role_holders WHERE role = ?", (role,))
+        c.execute(f"DELETE FROM role_holders WHERE role IN ({','.join('?' * len(names))})", names)
         if discord_id:
             c.execute("INSERT INTO role_holders (role, discord_id) VALUES (?, ?)", (role, discord_id))
 

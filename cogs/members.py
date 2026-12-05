@@ -62,14 +62,14 @@ class Members(commands.Cog):
                 hits = []
             if not hits:
                 await interaction.followup.send(
-                    "Förbundet hittade ingen spelare med det namnet. Ange konto-ID, SteamID64 eller en "
+                    "Hittade ingen spelare med det namnet. Testa med konto-ID, SteamID64 eller en "
                     "steamcommunity.com/profiles/-länk. Anpassade länkar (/id/...) kan inte lösas upp.",
                     ephemeral=True,
                 )
                 return
             lines = [f"• **{h['name']}**: `{h['account_id']}` ({h['matches_30d']} matcher senaste 30 dagarna)" for h in hits]
             await interaction.followup.send(
-                "Hittade följande. Kör `/länka` igen med rätt konto-ID:\n" + "\n".join(lines), ephemeral=True
+                "Hittade de här. Kör `/länka` igen med rätt konto-ID:\n" + "\n".join(lines), ephemeral=True
             )
             return
         try:
@@ -84,14 +84,14 @@ class Members(commands.Cog):
             stats.link(interaction.user.id, account_id)
         except sqlite3.IntegrityError:
             await interaction.followup.send(
-                "Det kontot är redan kopplat till en annan medlem. Styrelsen tar inte lätt på identitetsstöld.",
+                "Det kontot är redan länkat till någon annan.",
                 ephemeral=True,
             )
             return
         notes = await profile_sync.sync_member(self.bot, interaction.guild, interaction.user, force=True)
         text = (
-            f"Länkningen är registrerad. {n} matcher hittades i arkivet. Förbundet beklagar redan.\n"
-            "Akten är offentlig på förbundets hemsida. Sekretess begärs med `/synlighet läge:privat`."
+            f"Klart, kontot är länkat. Hittade {n} matcher. Nu får vi se hur illa det är.\n"
+            "Din statistik syns på hemsidan. Vill du hellre gömma den kör du `/synlighet läge:privat`."
         )
         if notes:
             text += "\n" + "\n".join(f"• {line}" for line in notes)
@@ -102,7 +102,7 @@ class Members(commands.Cog):
     async def sync(self, interaction: discord.Interaction):
         account_id = stats.get_account(interaction.user.id)
         if not account_id:
-            await interaction.response.send_message("Du saknar akt. Använd /länka först.", ephemeral=True)
+            await interaction.response.send_message("Du har inte länkat något konto än. Kör /länka först.", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
         try:
@@ -112,16 +112,16 @@ class Members(commands.Cog):
             await interaction.followup.send("API:et svarade inte. Försök igen om en stund.", ephemeral=True)
             return
         notes = await profile_sync.sync_member(self.bot, interaction.guild, interaction.user, force=True)
-        await interaction.followup.send("\n".join(f"• {n}" for n in notes) or "Inget att uppdatera.", ephemeral=True)
+        await interaction.followup.send("\n".join(f"• {n}" for n in notes) or "Inget nytt att uppdatera.", ephemeral=True)
 
     @app_commands.command(name="profil", description="Visa din (eller en annan medlems) Deadlock-statistik")
-    @app_commands.describe(medlem="Medlemmen vars akt ska öppnas")
+    @app_commands.describe(medlem="Vems profil du vill se")
     async def profile(self, interaction: discord.Interaction, medlem: discord.Member | None = None):
         target = medlem or interaction.user
         account_id = stats.get_account(target.id)
         if not account_id:
             await interaction.response.send_message(
-                f"{target.display_name} saknar akt. Använd /länka först.", ephemeral=True
+                f"{target.display_name} har inte länkat något konto än. Kör /länka först.", ephemeral=True
             )
             return
         heroes = await self.bot.api.hero_names()
@@ -129,34 +129,34 @@ class Members(commands.Cog):
         await interaction.response.send_message(embed=embed)
 
 
-    @app_commands.command(name="synlighet", description="Visa eller ändra om din statistik visas på förbundets hemsida")
+    @app_commands.command(name="synlighet", description="Visa eller ändra om din statistik syns på hemsidan")
     @app_commands.describe(läge="Offentlig eller privat. Utelämna för att se nuvarande läge.")
     async def visibility(
         self, interaction: discord.Interaction, läge: Literal["offentlig", "privat"] | None = None
     ):
         current = stats.get_public(interaction.user.id)
         if current is None:
-            await interaction.response.send_message("Du saknar akt. Använd /länka först.", ephemeral=True)
+            await interaction.response.send_message("Du har inte länkat något konto än. Kör /länka först.", ephemeral=True)
             return
         if läge is None:
             text = (
-                "Din akt är **offentlig**. Statistiken visas på förbundets hemsida, vilket är standard."
+                "Din statistik är **offentlig** och syns på hemsidan. Det är standard."
                 if current else
-                "Din akt är **sekretessbelagd**. Den visas inte på förbundets hemsida."
+                "Din statistik är **privat** och syns inte på hemsidan."
             )
             await interaction.response.send_message(
                 text + "\nÄndra med `/synlighet läge:offentlig` eller `/synlighet läge:privat`. "
-                "Gäller bara hemsidan: rankningar och inlägg här på servern påverkas inte.",
+                "Gäller bara hemsidan: topplistor och inlägg här på servern påverkas inte.",
                 ephemeral=True,
             )
             return
         stats.set_public(interaction.user.id, läge == "offentlig")
         text = (
-            "Akten är offentlig. Din statistik visas på förbundets hemsida. "
-            "Sekretess kan begäras när som helst med `/synlighet läge:privat`."
+            "Nu är din statistik offentlig och syns på hemsidan. "
+            "Ångrar du dig kör du `/synlighet läge:privat`."
             if läge == "offentlig" else
-            "Akten är sekretessbelagd. Din statistik visas inte längre på förbundets hemsida. "
-            "Beslutet gäller tills du själv ändrar det."
+            "Nu är din statistik privat och syns inte längre på hemsidan. "
+            "Siffrorna finns kvar, men nu är det bara du som behöver se dem."
         )
         await interaction.response.send_message(text, ephemeral=True)
 

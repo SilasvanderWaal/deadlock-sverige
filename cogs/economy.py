@@ -1,4 +1,4 @@
-"""Nöje: förbundskronor, vadslagning, veckans utmaningar och prestationsroller.
+"""Nöje: kronor, bets, veckans utmaningar och prestationsroller.
 
 Ett jobb var 15:e minut avgör vad och delar ut belöningar för klarade utmaningar. Måndagar från 09:00
 (svensk tid) roteras prestationsrollerna, veckobidraget betalas ut och veckans utmaningar kungörs.
@@ -21,12 +21,12 @@ from embeds import hero_label
 log = logging.getLogger(__name__)
 
 COLOR, GOLD = 0x8B0000, 0xB8860B
-ROLE_COLORS = {"Veckans MVP": 0xB8860B, "Gravgrävare": 0x2F2F2F, "Obesegrad": 0x2E7D32, "Förlustombud": 0x5D4037}
+ROLE_COLORS = {"Veckans MVP": 0xB8860B, "Feeder": 0x2F2F2F, "Unstoppable": 0x2E7D32, "Tiltad": 0x5D4037}
 ROLE_VACANT = {
-    "Veckans MVP": f"vakant (ingen hade minst {stats.MIN_GAMES_RATE} matcher)",
-    "Gravgrävare": "vakant (inga dödsfall registrerade, vilket är misstänkt)",
-    "Obesegrad": f"vakant (ingen vann {stats.UNBEATEN_STREAK} i rad)",
-    "Förlustombud": f"vakant (ingen förlorade {stats.LOSS_ROLE_STREAK} i rad, styrelsen är förvånad)",
+    "Veckans MVP": f"ingen den här veckan (kräver minst {stats.MIN_GAMES_RATE} matcher)",
+    "Feeder": "ingen den här veckan, för ingen dog en enda gång. Misstänkt.",
+    "Unstoppable": f"ingen den här veckan (kräver {stats.UNBEATEN_STREAK} vinster i rad)",
+    "Tiltad": f"ingen den här veckan (kräver {stats.LOSS_ROLE_STREAK} förluster i rad), otroligt nog",
 }
 
 
@@ -84,16 +84,16 @@ class Economy(commands.Cog):
             wanted = "vinna" if b["outcome"] else "förlora"
             head = f"<@{b['bettor_id']}> satsade {kr(b['stake'])} på att <@{b['target_id']}> skulle {wanted}"
             if b["status"] == "refunded":
-                lines.append(f"{head}. Ingen match inom ett dygn: insatsen återbetalas.")
+                lines.append(f"{head}. Ingen match inom ett dygn, så du får tillbaka pengarna.")
                 continue
             m = b["match"]
-            result = "vann" if m["won"] else "förlorade"
+            result = "vinst" if m["won"] else "förlust"
             stat = f"{result} som {hero_label(heroes, m['hero_id'])}, {m['kills']}/{m['deaths']}/{m['assists']}"
             if b["status"] == "won":
-                lines.append(f"{head}. Medlemmen {stat}. Utbetalning: **{kr(b['payout'])}**.")
+                lines.append(f"{head}. Det blev {stat}. Du vinner **{kr(b['payout'])}**.")
             else:
-                lines.append(f"{head}. Medlemmen {stat}. Insatsen tillfaller förbundets kassa.")
-        embed = discord.Embed(title="Vadslagning avgjord", description="\n".join(lines)[:4000], color=GOLD)
+                lines.append(f"{head}. Det blev {stat}. RIP pengarna.")
+        embed = discord.Embed(title="Bets avgjorda", description="\n".join(lines)[:4000], color=GOLD)
         await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 
     async def _weekly(self, channel) -> None:
@@ -113,8 +113,8 @@ class Economy(commands.Cog):
             stats.set_meta("allowance_week", week)
             if channel and n:
                 await channel.send(embed=discord.Embed(
-                    description=f"Veckobidraget om {kr(stats.WEEKLY_ALLOWANCE)} har betalats ut till {n} medlemmar. "
-                    "Styrelsen förutsätter att det spelas bort under veckan.",
+                    description=f"Veckopengen på {kr(stats.WEEKLY_ALLOWANCE)} har betalats ut till {n} personer. "
+                    "Den lär vara bortspelad till i morgon.",
                     color=GOLD,
                 ))
         if stats.get_meta("challenges_week") != week:
@@ -129,8 +129,8 @@ class Economy(commands.Cog):
             weeks.append(week_bounds(now - timedelta(days=1)))
         awarded = [a for week, since, until in weeks for a in stats.award_challenges(week, since, until)]
         if awarded and channel:
-            lines = [f"<@{a['discord_id']}> klarade \"{a['text']}\" och tilldelas {kr(a['reward'])}." for a in awarded]
-            await channel.send(embed=discord.Embed(title="Utmaning avklarad", description="\n".join(lines), color=GOLD))
+            lines = [f"<@{a['discord_id']}> klarade \"{a['text']}\" och får {kr(a['reward'])}." for a in awarded]
+            await channel.send(embed=discord.Embed(title="Utmaning klarad", description="\n".join(lines), color=GOLD))
 
     async def rotate_roles(self, guild: discord.Guild) -> discord.Embed | None:
         """Ger veckans prestationsroller till vinnarna och tar dem från förra veckans innehavare."""
@@ -139,9 +139,14 @@ class Economy(commands.Cog):
         for name in stats.ACHIEVEMENT_ROLES:
             winner = winners[name]
             try:
-                role = discord.utils.get(guild.roles, name=name) or await guild.create_role(
-                    name=name, colour=discord.Colour(ROLE_COLORS[name]), reason="Prestationsroll"
-                )
+                role = discord.utils.get(guild.roles, name=name)
+                legacy = stats.LEGACY_ROLE_NAMES.get(name)
+                if role is None and legacy and (old_role := discord.utils.get(guild.roles, name=legacy)):
+                    role = await old_role.edit(name=name, reason="Prestationsrollen har bytt namn") or old_role
+                if role is None:
+                    role = await guild.create_role(
+                        name=name, colour=discord.Colour(ROLE_COLORS[name]), reason="Prestationsroll"
+                    )
                 for old in stats.role_holders(name):
                     if old == winner:
                         continue
@@ -163,7 +168,7 @@ class Economy(commands.Cog):
                 problems.append(name)
                 continue
             lines.append(f"**{name}**: " + (f"<@{winner}>" if winner else ROLE_VACANT[name]))
-        embed = discord.Embed(title="Veckans prestationsroller", description="\n".join(lines), color=GOLD)
+        embed = discord.Embed(title="Veckans roller", description="\n".join(lines), color=GOLD)
         if problems:
             embed.set_footer(text=f"Kunde inte dela ut: {', '.join(problems)}. Boten behöver Manage Roles och en roll ovanför dessa.")
         return embed
@@ -173,7 +178,7 @@ class Economy(commands.Cog):
         title = f"Veckans utmaningar ({week})"
         embed = discord.Embed(
             title=title, color=COLOR,
-            description="Styrelsen har fastställt veckans utmaningar. Belöningen betalas ut automatiskt."
+            description="Nya utmaningar för veckan. Klarar du en får du pengarna direkt."
             if announce else f"Avgörs söndag kväll. Senast kontrollerat <t:{int(time.time())}:R>.",
         )
         for ch in progress:
@@ -181,7 +186,7 @@ class Economy(commands.Cog):
             if announce:
                 value = f"Belöning: {kr(ch['reward'])}"
             else:
-                # Alla medlemmar visas, även de på noll: listan är förbundets närvaroprotokoll
+                # Alla visas, även de på noll: så syns det vem som inte ens försöker
                 footer = f"Belöning: {kr(ch['reward'])}" + (f", klarad av {len(done)}" if done else "")
                 lines = []
                 for m in ch["members"]:
@@ -190,14 +195,14 @@ class Economy(commands.Cog):
                         lines.append(f"… och {len(ch['members']) - len(lines)} till")
                         break
                     lines.append(line)
-                value = "\n".join(lines or ["Inga medlemmar registrerade."]) + "\n" + footer
+                value = "\n".join(lines or ["Ingen har länkat något konto än."]) + "\n" + footer
             embed.add_field(name=ch["text"], value=value, inline=False)
         return embed
 
     # --- kommandon -------------------------------------------------------------------
 
-    @app_commands.command(name="satsa", description="Satsa förbundskronor på en medlems nästa match")
-    @app_commands.describe(medlem="Medlemmen vars nästa match avgör", utfall="Vinst eller förlust", belopp="Insats i kronor")
+    @app_commands.command(name="satsa", description="Betta kronor på någons nästa match")
+    @app_commands.describe(medlem="Vems nästa match du bettar på", utfall="Vinst eller förlust", belopp="Hur mycket du satsar")
     async def bet(
         self,
         interaction: discord.Interaction,
@@ -211,14 +216,14 @@ class Economy(commands.Cog):
             await interaction.response.send_message(str(e), ephemeral=True)
             return
         await interaction.response.send_message(
-            f"Vadet är registrerat: {interaction.user.mention} satsar {kr(belopp)} på {utfall} för {medlem.mention} "
+            f"Bet lagt: {interaction.user.mention} satsar {kr(belopp)} på {utfall} för {medlem.mention} "
             f"i nästa match. Odds {bet['odds']:.2f}, möjlig utbetalning {kr(bet['payout'])}. "
-            f"Kvar på kontot: {kr(bet['balance'])}.\n*Matcher som redan pågår räknas inte. Ingen match inom ett dygn ger återbetalning.*",
+            f"Kvar på kontot: {kr(bet['balance'])}.\n*Matcher som redan pågår räknas inte. Spelas ingen match inom ett dygn får du tillbaka pengarna.*",
             allowed_mentions=discord.AllowedMentions.none(),
         )
 
-    @app_commands.command(name="plånbok", description="Saldo i förbundskronor, och förbundets rikaste")
-    @app_commands.describe(medlem="Medlemmen (standard: du själv)")
+    @app_commands.command(name="plånbok", description="Hur mycket kronor du har, och vem som är rikast")
+    @app_commands.describe(medlem="Vems plånbok (standard: du själv)")
     async def wallet(self, interaction: discord.Interaction, medlem: discord.Member | None = None):
         target = medlem or interaction.user
         embed = discord.Embed(title=f"Plånbok: {target.display_name}", color=GOLD)
@@ -226,7 +231,7 @@ class Economy(commands.Cog):
         mine = [b for b in stats.open_bets() if b["bettor_id"] == target.id]
         if mine:
             embed.add_field(
-                name="Öppna vad",
+                name="Öppna bets",
                 value="\n".join(
                     f"{kr(b['stake'])} på {'vinst' if b['outcome'] else 'förlust'} för <@{b['target_id']}> (odds {b['odds']:.2f})"
                     for b in mine
@@ -234,18 +239,18 @@ class Economy(commands.Cog):
                 inline=False,
             )
         embed.add_field(
-            name="Förbundets rikaste",
+            name="Rikast på servern",
             value="\n".join(f"{i}. <@{r['discord_id']}>: {kr(r['balance'])}" for i, r in enumerate(stats.richest(5), 1)),
             inline=False,
         )
-        embed.set_footer(text=f"Startkapital {kr(stats.START_BALANCE)}, veckobidrag {kr(stats.WEEKLY_ALLOWANCE)} på måndagar.")
+        embed.set_footer(text=f"Alla börjar med {kr(stats.START_BALANCE)}. Veckopeng på {kr(stats.WEEKLY_ALLOWANCE)} varje måndag.")
         await interaction.response.send_message(embed=embed)
 
-    @app_commands.command(name="vad", description="Alla öppna vad i förbundet")
+    @app_commands.command(name="bets", description="Alla öppna bets")
     async def open_bets(self, interaction: discord.Interaction):
         bets = stats.open_bets()
         if not bets:
-            await interaction.response.send_message("Inga öppna vad. Förbundet är, för ovanlighetens skull, försiktigt.")
+            await interaction.response.send_message("Inga öppna bets. Alla är försiktiga för en gångs skull.")
             return
         lines = [
             f"<@{b['bettor_id']}>: {kr(b['stake'])} på {'vinst' if b['outcome'] else 'förlust'} för <@{b['target_id']}>, "
@@ -253,7 +258,7 @@ class Economy(commands.Cog):
             for b in bets
         ]
         await interaction.response.send_message(
-            embed=discord.Embed(title="Öppna vad", description="\n".join(lines)[:4000], color=GOLD)
+            embed=discord.Embed(title="Öppna bets", description="\n".join(lines)[:4000], color=GOLD)
         )
 
     @app_commands.command(name="utmaningar", description="Veckans utmaningar och hur det går")

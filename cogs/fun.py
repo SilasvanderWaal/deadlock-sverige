@@ -6,12 +6,14 @@ from discord.ext import commands
 
 import stats
 
-MITIGATING = [
-    "Medlemmen hade enligt egen utsago 'ingen lane'.",
-    "Fiendens Mid Boss agerade med oacceptabel effektivitet.",
-    "Medlemmen spelade i sällskap av personer som inte är medlemmar i något förbund.",
-    "Ping uppgavs vara 'märkligt hög'. Styrelsen har noterat uppgiften och gjort ingenting.",
-    "Medlemmen föll för frestelsen att 'bara ta en till fight'.",
+EXCUSES = [
+    "Hade \"ingen lane\". Som om någon annan hade det.",
+    "Fiendens Mid Boss var orimligt bra. Det är alltid Mid Boss fel.",
+    "Spelade med randoms. Det förklarar en del, men inte allt.",
+    "Pingen var \"konstig\". Pingen är alltid konstig när man förlorar.",
+    "Skulle \"bara ta en fight till\". Det var den fighten.",
+    "Var trött. Har varit trött sedan 2024.",
+    "Tangentbordet hängde sig. Två gånger. I samma teamfight.",
 ]
 
 
@@ -20,42 +22,41 @@ class Fun(commands.Cog):
         self.bot = bot
 
     @staticmethod
-    def _co_defendant(account_id: int, target: discord.Member) -> str:
-        """Den medlem i samma lag som har sämst gemensam vinstprocent med den åtalade."""
+    def _accomplice(account_id: int, target: discord.Member) -> str:
+        """Den medlem i samma lag som har sämst gemensam winrate med den som skylls på."""
         mates = stats.last_match_teammates(account_id)
         if not mates:
-            return "Medlemmen köade utan förbundets stöd. Ingen medåtalad kan utses."
+            return f"Ingen härifrån var med i laget, så {target.display_name} får ta all skuld själv."
         worst = min(mates, key=lambda m: (m["wins"] / m["games"], -m["games"]))
         rate = round(100 * worst["wins"] / worst["games"])
         return (
-            f"Medåtalad: <@{worst['discord_id']}>. Gemensam vinstprocent med {target.display_name}: "
-            f"{rate} % på {worst['games']} matcher. Styrelsen noterar sambandet."
+            f"Medskyldig: <@{worst['discord_id']}>. Ni två har {rate} % winrate ihop på {worst['games']} matcher. "
+            "Bara så ni vet."
         )
 
-    @app_commands.command(name="skuldfördelning", description="Fastställ ansvar för förlusten enligt § 4")
-    @app_commands.describe(medlem="Medlemmen vars förlust ska utredas")
+    @app_commands.command(name="blame", description="Vems fel var förlusten egentligen?")
+    @app_commands.describe(medlem="Den som ska få skulden")
     async def blame(self, interaction: discord.Interaction, medlem: discord.Member | None = None):
         target = medlem or interaction.user
         lines = [
-            "**PROTOKOLL ÖVER ANSVARSFÖRDELNING**",
-            f"Ärende: förlust, {target.display_name}",
-            "Fördelning enligt § 4: lagg 40 %, lagkamrater 55 %, egen insats 5 %.",
+            f"**Blame: {target.display_name}**",
+            f"Skulden: 40 % lagg, 55 % lagkamraterna, 5 % {target.display_name}. Som vanligt.",
         ]
         account_id = stats.get_account(target.id)
         last = stats.last_match(account_id) if account_id else None
         if last and last["won"]:
-            lines.append("Senaste matchen vanns. Ärendet avskrivs, men styrelsen noterar att det är ovanligt.")
+            lines.append("Senaste matchen var faktiskt en vinst. Ingen att skylla på den här gången.")
         elif last:
-            lines.append(f"Dokumenterade dödsfall i senaste matchen: {last['deaths']}.")
+            lines.append(f"Deaths i senaste matchen: {last['deaths']}.")
             if last["deaths"] >= 10:
-                lines.append("Styrelsen konstaterar att antalet överstiger vad som är försvarbart. Fördelningen står fast.")
-            lines.append(self._co_defendant(account_id, target))
-            lines.append(f"Förmildrande omständighet: {random.choice(MITIGATING)}")
+                lines.append("Tvåsiffrigt. Det kan inte ens lagget ta på sig.")
+            lines.append(self._accomplice(account_id, target))
+            lines.append(f"Ursäkt: {random.choice(EXCUSES)}")
         else:
-            lines.append("Underlag saknas. Styrelsen utgår från förlust.")
-            lines.append(f"Förmildrande omständighet: {random.choice(MITIGATING)}")
-        lines.append("*Beslutet kan överklagas i #överklagan. Handläggningstid: obestämd.*")
-        # Den medåtalade nämns men pingas inte: protokollet är offentligt, inte en kallelse.
+            lines.append("Hittade ingen match, men det var säkert en förlust.")
+            lines.append(f"Ursäkt: {random.choice(EXCUSES)}")
+        lines.append("*Klagomål tas emot i #överklagan. Ingen läser dem.*")
+        # Den medskyldige nämns men pingas inte: det här är skitsnack, ingen kallelse.
         await interaction.response.send_message("\n".join(lines), allowed_mentions=discord.AllowedMentions.none())
 
 

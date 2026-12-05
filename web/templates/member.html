@@ -1,49 +1,49 @@
 {% extends "base.html" %}
 {% from "_macros.html" import rank, hero_chip, rate, winbar with context %}
-{% block title %}Akt: {{ member_name(m) }}{% endblock %}
+{% block title %}{{ member_name(m) }}{% endblock %}
 {% block content %}
 {% set t = m.total %}
 <section class="intro intro--member">
   <div>
-    <p class="eyebrow">Akt nr {{ m.account_id }} · inskriven {{ m.linked_at|rel_time }}</p>
+    <p class="eyebrow">Konto {{ m.account_id }} · länkat {{ m.linked_at|rel_time }}</p>
     <h1>{{ member_name(m) }}</h1>
     <p class="lede">{{ rank(m.badge, 36) }}</p>
   </div>
-  <a class="back" href="{{ url_for('index') }}">Till registret</a>
+  <a class="back" href="{{ url_for('index') }}">Alla spelare</a>
 </section>
 
 {% if not t.games %}
   <section class="panel empty">
-    <h2>Inga matcher i arkivet</h2>
-    <p>Antingen ett rent samvete eller ett privat konto. Styrelsen drar inga slutsatser, offentligt.</p>
+    <h2>Inga matcher än</h2>
+    <p>Antingen helt oskyldig eller så är kontot privat. Vi drar inga slutsatser, i alla fall inte högt.</p>
   </section>
 {% else %}
   {% set s = m.streaks %}
   <section class="tiles" aria-label="Sammanfattning">
     <div class="tile"><span class="tile__label">Matcher</span><span class="tile__value">{{ t.games }}</span><span class="tile__note">{{ t.wins }} V · {{ t.losses }} F</span></div>
-    <div class="tile"><span class="tile__label">Vinstprocent</span><span class="tile__value">{{ rate(t.winrate, t.rated, " %") }}</span>{{ winbar(t.winrate) }}</div>
+    <div class="tile"><span class="tile__label">Winrate</span><span class="tile__value">{{ rate(t.winrate, t.rated, " %") }}</span>{{ winbar(t.winrate) }}</div>
     <div class="tile"><span class="tile__label">K/D</span><span class="tile__value">{{ "%.2f"|format(t.kd) }}</span><span class="tile__note">{{ t.kills }}/{{ t.deaths }}/{{ t.assists }}</span></div>
     <div class="tile"><span class="tile__label">Senaste veckan</span><span class="tile__value">{{ m.week.games }}</span><span class="tile__note">{% if m.week.games %}{{ m.week.wins }} V · {{ m.week.losses }} F{% else %}inga matcher{% endif %}</span></div>
     <div class="tile {% if s.current >= 2 %}tile--good{% elif s.current <= -2 %}tile--bad{% endif %}">
       <span class="tile__label">Current streak</span>
       <span class="tile__value">{% if s.current > 0 %}{{ s.current }} V{% elif s.current < 0 %}{{ -s.current }} F{% else %}–{% endif %}</span>
-      <span class="tile__note">Längst: {{ s.longest_win }} V · {{ s.longest_loss }} F</span>
+      <span class="tile__note">Längsta: {{ s.longest_win }} V · {{ s.longest_loss }} F</span>
     </div>
   </section>
 
   <div class="columns">
     <section class="panel">
       <header class="panel__head">
-        <h2>Hjältar</h2>
-        <p class="muted">Ur förbundets eget arkiv.</p>
+        <h2>Heroes</h2>
+        <p class="muted">Från botens egen matchhistorik.</p>
       </header>
       <div class="table-scroll">
         <table class="table">
           <thead>
             <tr>
-              <th scope="col">Hjälte</th>
+              <th scope="col">Hero</th>
               <th scope="col" class="num">Matcher</th>
-              <th scope="col">Vinst</th>
+              <th scope="col">Winrate</th>
               <th scope="col" class="num">K/D</th>
               <th scope="col">Senast</th>
             </tr>
@@ -76,7 +76,7 @@
       </div>
       {% if m.heroes|length > 10 %}
         <button class="more-toggle" type="button" aria-controls="fler-hjaltar" aria-expanded="false"
-                data-closed="Visa alla {{ m.heroes|length }} hjältar" data-open="Visa de tio mest spelade">Visa alla {{ m.heroes|length }} hjältar</button>
+                data-closed="Visa alla {{ m.heroes|length }} heroes" data-open="Visa de tio mest spelade">Visa alla {{ m.heroes|length }} heroes</button>
         <script>
           document.querySelector(".more-toggle").addEventListener("click", (e) => {
             const b = e.currentTarget, rows = document.getElementById(b.getAttribute("aria-controls"));
@@ -90,7 +90,7 @@
     <section class="panel">
       <header class="panel__head">
         <h2>Senaste matcher</h2>
-        <p class="muted">De 20 senast arkiverade. Välj en match för hela protokollet.</p>
+        <p class="muted">De 20 senaste. Klicka på en match för alla detaljer.</p>
       </header>
       <ol class="matches">
         {% for g in m.recent %}
@@ -109,8 +109,8 @@
   {% if m.partners %}
     <section class="panel">
       <header class="panel__head">
-        <h2>Stackar med förbundet</h2>
-        <p class="muted">Matcher i samma lag som andra medlemmar med offentlig akt.</p>
+        <h2>Stackar med</h2>
+        <p class="muted">Matcher i samma lag som andra härifrån med offentlig statistik.</p>
       </header>
       <ul class="partners">
         {% for p in m.partners %}

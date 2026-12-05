@@ -49,8 +49,8 @@ def build_weekly_report(heroes: dict[int, str], now: int | None = None) -> disco
     embed = discord.Embed(
         title=f"Veckorapport {date(since)} till {date(now)}",
         description=(
-            f"Förbundet har under perioden genomfört {totals['games']} matcher "
-            f"med en samlad vinstprocent om {pct(totals):.0f} %. Styrelsen har granskat underlaget."
+            f"{totals['games']} matcher den här veckan, {pct(totals):.0f} % winrate totalt. "
+            "Här är veckan ni helst vill glömma."
         ),
         color=COLOR,
     )
@@ -65,53 +65,53 @@ def build_weekly_report(heroes: dict[int, str], now: int | None = None) -> disco
     present = stats.leaderboard(since, "matcher", "högst", limit=1)
     if present:
         r = present[0]
-        add("Mest närvarande", f"<@{r['discord_id']}>: {r['games']} matcher. Styrelsen undrar om medlemmen har ett arbete.")
+        add("Mest närvarande", f"<@{r['discord_id']}>: {r['games']} matcher. Har du ett jobb? Sover du?")
     graves = stats.gravediggers(since, limit=1)
     if graves:
         r = graves[0]
-        add("Gravgrävare", f"<@{r['discord_id']}>: {r['total_deaths']} dödsfall på {r['games']} matcher.")
+        add("Veckans feeder", f"<@{r['discord_id']}>: {r['total_deaths']} deaths på {r['games']} matcher. Fiendelaget tackar.")
     climbs = stats.climbers(since)
     if climbs:
         lines = []
         for c in climbs[:3]:
             if not c["old"]:
-                lines.append(f"<@{c['discord_id']}>: kalibrerad till **{stats.rank_label(c['new'])}**.")
+                lines.append(f"<@{c['discord_id']}>: placerad i **{stats.rank_label(c['new'])}**.")
             else:
                 verb = "klättrade" if c["steps"] > 0 else "föll"
                 lines.append(
                     f"<@{c['discord_id']}> {verb} {abs(c['steps'])} divisioner: "
                     f"{stats.rank_label(c['old'])} till **{stats.rank_label(c['new'])}**."
                 )
-        add("Rankrörelser", "\n".join(lines))
+        add("Rankändringar", "\n".join(lines))
     week_streaks = stats.all_streaks(since)
     if week_streaks:
         worst = max(week_streaks, key=lambda s: s["longest_loss"])
         if worst["longest_loss"] >= 3:
-            add("Längsta loss streak", f"<@{worst['discord_id']}>: {worst['longest_loss']} förluster i rad. Ärendet har överlämnats till skamväggen (/skam).")
+            add("Längsta loss streak", f"<@{worst['discord_id']}>: {worst['longest_loss']} förluster i rad. Det står på skamväggen nu (/skam).")
     tragic = stats.tragic_match(since)
     if tragic:
         add(
             "Veckans mest tragiska match",
             f"<@{tragic['discord_id']}> som {hero_label(heroes, tragic['hero_id'])}: "
-            f"{tragic['kills']}/{tragic['deaths']}/{tragic['assists']}, förlust. Match {tragic['match_id']} (`/match`).",
+            f"{tragic['kills']}/{tragic['deaths']}/{tragic['assists']}, förlust. Match {tragic['match_id']} (`/match`). Vila i frid.",
         )
     duos = [s for s in stats.stacks(since, 2) if s["games"] >= MIN_STACK_GAMES]
     if duos:
         best = max(duos, key=lambda s: (s["wins"] / s["games"], s["games"]))
         a, b = best["discord_ids"]
         add("Veckans duo", f"<@{a}> och <@{b}>: {best['wins']} vinster på {best['games']} matcher ({pct(best):.0f} %).")
-    embed.set_footer(text="Nästa rapport om en vecka. Protokollet justeras inte.")
+    embed.set_footer(text="Nästa rapport om en vecka. Klagomål ignoreras.")
     return embed
 
 
 def build_impact(patch: dict, heroes: dict[int, str]) -> discord.Embed:
     impact = stats.patch_impact(patch["published"])
-    embed = discord.Embed(title=f"Patchpåverkan: {patch['title'][:200]}", url=patch["link"], color=COLOR)
+    embed = discord.Embed(title=f"Patch impact: {patch['title'][:200]}", url=patch["link"], color=COLOR)
     days = impact["after_days"]
     if not impact["members"] and not impact["heroes"]:
         embed.description = (
-            f"Underlaget räcker inte: ingen medlem har minst {stats.IMPACT_MIN_GAMES} matcher både före och efter patchen. "
-            "Styrelsen avstår från att dra slutsatser, vilket är ovanligt."
+            f"För lite data: ingen har minst {stats.IMPACT_MIN_GAMES} matcher både före och efter patchen. "
+            "Spela mer om ni vill veta vem Valve hatar."
         )
         return embed
 
@@ -127,7 +127,7 @@ def build_impact(patch: dict, heroes: dict[int, str]) -> discord.Embed:
     members = sorted(impact["members"], key=delta, reverse=True)
     if members:
         embed.add_field(
-            name="Vinstprocent per medlem (före, efter)",
+            name="Winrate per person (före, efter)",
             value="\n".join(line(r, f"<@{r['discord_id']}>") for r in members),
             inline=False,
         )
@@ -135,14 +135,14 @@ def build_impact(patch: dict, heroes: dict[int, str]) -> discord.Embed:
     if heroes_rows:
         shown = heroes_rows[:3] + [r for r in heroes_rows[-3:] if r not in heroes_rows[:3]]
         embed.add_field(
-            name="Största förändringar per hjälte",
+            name="Största förändringar per hero",
             value="\n".join(line(r, f"<@{r['discord_id']}> {hero_label(heroes, r['hero_id'])}") for r in shown),
             inline=False,
         )
     if len(members) >= 2 and delta(members[0]) > 0 > delta(members[-1]):
         embed.description = (
-            f"Styrelsen konstaterar att patchen gynnade <@{members[0]['discord_id']}> och straffade "
-            f"<@{members[-1]['discord_id']}>. Valve har inte svarat på förbundets skrivelse."
+            f"Patchen var snäll mot <@{members[0]['discord_id']}> och brutal mot "
+            f"<@{members[-1]['discord_id']}>. Valve har inte svarat på våra mejl."
         )
     embed.set_footer(
         text=f"Jämför {stats.IMPACT_WINDOW // 86400} dagar före med {days:.0f} dagar efter. "
@@ -199,20 +199,20 @@ class Reports(commands.Cog):
         await channel.send(embed=build_impact(patch, await self.bot.api.hero_names()))
         stats.mark_impact_posted(patch["link"])
 
-    @app_commands.command(name="veckorapport", description="Förbundets rapport för de senaste 7 dagarna")
+    @app_commands.command(name="veckorapport", description="Rapporten för de senaste 7 dagarna")
     async def weekly(self, interaction: discord.Interaction):
         embed = build_weekly_report(await self.bot.api.hero_names())
         if embed is None:
-            await interaction.response.send_message("Ingen medlem har spelat de senaste 7 dagarna. Rapporten är tom men inte oförtjänt.")
+            await interaction.response.send_message("Ingen har spelat de senaste 7 dagarna. Har alla äntligen gått vidare i livet?")
             return
         await interaction.response.send_message(embed=embed)
 
-    @app_commands.command(name="patchpåverkan", description="Hur påverkade en patch medlemmarnas vinstprocent?")
+    @app_commands.command(name="patchpåverkan", description="Vem vann och vem förlorade på en patch?")
     @app_commands.describe(patch="Vilken patch (standard: den senaste)")
     async def impact(self, interaction: discord.Interaction, patch: str | None = None):
         p = stats.get_patch(patch)
         if p is None:
-            await interaction.response.send_message("Inga patchar i arkivet än.", ephemeral=True)
+            await interaction.response.send_message("Boten har inte hämtat några patchar än.", ephemeral=True)
             return
         await interaction.response.send_message(embed=build_impact(p, await self.bot.api.hero_names()))
 
@@ -222,12 +222,12 @@ class Reports(commands.Cog):
             app_commands.Choice(name=r["title"][:100], value=r["link"][:100]) for r in stats.search_patches(current)
         ]
 
-    @app_commands.command(name="skam", description="Skamväggen: förbundets längsta loss streaks")
+    @app_commands.command(name="skam", description="Skamväggen: de längsta loss streaksen")
     @app_commands.describe(period="Tidsperiod")
     async def shame(self, interaction: discord.Interaction, period: Period = "totalt"):
         rows = stats.all_streaks(stats.since_ts(period))
         if not rows:
-            await interaction.response.send_message("Inga matcher under perioden. Skamväggen står tom, i väntan.")
+            await interaction.response.send_message("Inga matcher under perioden. Skamväggen är tom, än så länge.")
             return
         embed = discord.Embed(title=f"Skamväggen: {PERIOD_TEXT[period]}", color=SHAME_COLOR)
         by_loss = sorted(rows, key=lambda r: -r["longest_loss"])
@@ -236,25 +236,25 @@ class Reports(commands.Cog):
             value="\n".join(
                 f"{i}. <@{r['discord_id']}>: **{r['longest_loss']}** i rad ({span(r['loss_from'], r['loss_to'])})"
                 for i, r in enumerate(by_loss[:10], start=1) if r["longest_loss"]
-            ) or "Ingen har förlorat. Styrelsen misstänker fel i arkivet.",
+            ) or "Ingen har förlorat. Det måste vara en bugg.",
             inline=False,
         )
         ongoing = sorted((r for r in rows if r["current"] <= -2), key=lambda r: r["current"])
         if ongoing:
             embed.add_field(
                 name="Pågående loss streaks",
-                value="\n".join(f"<@{r['discord_id']}>: {-r['current']} förluster i rad och räknar" for r in ongoing),
+                value="\n".join(f"<@{r['discord_id']}>: {-r['current']} förluster i rad och räknar. Gå och lägg dig." for r in ongoing),
                 inline=False,
             )
         best = max(rows, key=lambda r: r["longest_win"])
         if best["longest_win"]:
             embed.add_field(
-                name="Hedersomnämnande",
-                value=f"<@{best['discord_id']}>: {best['longest_win']} vinster i rad. Styrelsen nämner det motvilligt.",
+                name="Ljusglimten",
+                value=f"<@{best['discord_id']}>: {best['longest_win']} vinster i rad. Det får vi väl nämna också.",
                 inline=False,
             )
         if by_loss[0]["longest_loss"] >= 2:
-            embed.description = f"Loss streaken som <@{by_loss[0]['discord_id']}> åstadkommit har arkiverats för eftervärlden."
+            embed.description = f"<@{by_loss[0]['discord_id']}> håller rekordet. Det glömmer vi aldrig."
         await interaction.response.send_message(embed=embed)
 
 

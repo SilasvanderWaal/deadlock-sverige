@@ -35,7 +35,7 @@ async def _ensure_role(guild: discord.Guild, tier: int) -> discord.Role:
 async def _sync_rank_role(guild: discord.Guild, member: discord.Member, badge) -> str:
     tier = stats.rank_tier(badge)
     if tier is None:
-        return "Rank-roll: ingen rank hittades, inga roller ändrades."
+        return "Rank-roll: ingen rank än, så inga roller ändrades."
     desired = await _ensure_role(guild, tier)
     rank_names = set(stats.RANK_NAMES)
     stale = [r for r in member.roles if r.name in rank_names and r.id != desired.id]
@@ -55,7 +55,7 @@ async def _tags_for(forum: discord.ForumChannel, names: list[str]):
         tag = known.get(key)
         if tag is None and len(known) < MAX_FORUM_TAGS:
             try:
-                tag = await forum.create_tag(name=name[:20], reason="Main-hjälte")
+                tag = await forum.create_tag(name=name[:20], reason="Main hero")
                 known[key] = tag
             except (discord.Forbidden, discord.HTTPException):
                 log.warning("Kunde inte skapa forumtagg %r", name)
@@ -138,7 +138,7 @@ async def sync_member(bot, guild: discord.Guild, member: discord.Member, force: 
             log.exception("Profilpost misslyckades")
             notes.append("Profilpost: Discord svarade med fel (kräver forumet en tagg och saknas den?).")
     elif force:
-        notes.append("Profilpost: ingen forumkanal är konfigurerad (PROFILE_FORUM_ID saknas). Kontakta styrelsen.")
+        notes.append("Profilpost: ingen forumkanal är inställd (PROFILE_FORUM_ID saknas). Säg till den som driver boten.")
 
     if ok:
         stats.set_profile_post(member.id, thread_id, state)

@@ -1,6 +1,6 @@
 # Bidra
 
-Tack för att du vill hjälpa förbundet. Styrelsen tar emot pull requests med samma allvar som förluster.
+Tack för att du vill hjälpa till. Pull requests tas emot med samma glädje som en win streak, alltså sällan men varmt.
 
 ## Kom igång
 
@@ -34,8 +34,8 @@ stället för att gissa fältnamn.
 - Ny funktion eller buggfix har ett test. Testerna använder en falsk API-klient (`FakeAPI` i testfilen), så
   inget går mot nätverket.
 - Läs **`CLAUDE.md`**. Den beskriver arkitekturen och reglerna, bland annat:
-  - Svenska i all text användare ser, i deadpan-byråkratisk ton. Inga utropstecken, inga smileys. Spelets
-    statistiska mått har engelska namn (Hero damage, Kill participation, streak).
+  - Svenska i all text användare ser, i vardaglig ton med (gärna mörk) humor. Engelska gamingord används där
+    den svenska översättningen låter konstig (feeder, stacks, winrate, hero, build, Hero damage, streak).
   - `stats.py` och `db.py` importerar aldrig `discord` (hemsidan delar dem).
   - Hemsidan läser bara `stats.site_*`, som döljer medlemmar som valt privat.
   - Kommandon läser från databasen; API-anrop görs av bakgrundsjobben.

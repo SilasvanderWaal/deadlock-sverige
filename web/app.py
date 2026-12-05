@@ -1,4 +1,4 @@
-"""Förbundets hemsida: medlemsstatistik. Offentligt som standard, utom för den som valt privat via /synlighet.
+"""Hemsidan: medlemsstatistik. Offentligt som standard, utom för den som valt privat via /synlighet.
 
 Läser databasen genom `stats.site_*`, som filtrerar på members.public_stats i SQL (offentligt som standard). Enda API-anropet: matchsidan hämtar en
 match första gången någon öppnar den (och item-katalogen om boten inte hunnit hämta den), sedan cachas den. Använd aldrig `stats.all_members()`
@@ -24,7 +24,7 @@ from web import match_view  # noqa: E402
 
 log = logging.getLogger(__name__)
 
-PERIODS = {"vecka": "Senaste veckan", "månad": "Senaste 30 dagarna", "totalt": "Hela arkivet"}
+PERIODS = {"vecka": "Senaste veckan", "månad": "Senaste 30 dagarna", "totalt": "All time"}
 DEFAULT_PERIOD = "månad"
 
 
@@ -59,13 +59,13 @@ def toplists(members: list[dict]) -> list[dict]:
     rated = [m for m in members if m["rated"]]
     played = [m for m in members if m["games"]]
     lists = [
-        ("Högst vinstprocent", "Förbundets mest framgångsrika", sorted(rated, key=lambda m: (-m["winrate"], -m["games"])),
+        ("Högst winrate", "Vinner mer än de förlorar. Ovanligt.", sorted(rated, key=lambda m: (-m["winrate"], -m["games"])),
          lambda m: f"{m['winrate']} %"),
-        ("Bäst K/D", "Lägst dödlighet per insats", sorted(rated, key=lambda m: (-m["kd"], -m["games"])),
+        ("Bäst K/D", "Dödar mer än de dör", sorted(rated, key=lambda m: (-m["kd"], -m["games"])),
          lambda m: f"{m['kd']:.2f}"),
-        ("Flitigast", "Flest inlämnade matcher", sorted(played, key=lambda m: (-m["games"], -m["wins"])),
+        ("Flest matcher", "Någon borde kolla hur de mår", sorted(played, key=lambda m: (-m["games"], -m["wins"])),
          lambda m: str(m["games"])),
-        ("Gravgrävare", "Flest dödsfall, med beklagande", sorted(played, key=lambda m: (-m["deaths"], m["games"])),
+        ("Feeder", "Flest deaths. Fiendelaget tackar", sorted(played, key=lambda m: (-m["deaths"], m["games"])),
          lambda m: str(m["deaths"])),
     ]
     return [{"title": t, "subtitle": s, "rows": [(m, fmt(m)) for m in rows[:3]]} for t, s, rows, fmt in lists]
@@ -107,9 +107,9 @@ def create_app() -> Flask:
         return {
             "rank_label": stats.rank_label,
             "rank_image": rank_image_url,
-            "hero": lambda hid: heroes.get(hid) or {"name": f"Hjälte #{hid}", "image": None, "color": None},
+            "hero": lambda hid: heroes.get(hid) or {"name": f"Hero #{hid}", "image": None, "color": None},
             "mode_name": lambda m: MATCH_MODE_NAMES.get(m, "Match"),
-            "member_name": lambda m: m.get("name") or "Namnlös medlem",
+            "member_name": lambda m: m.get("name") or "Namnlös spelare",
             "min_games": stats.MIN_GAMES_RATE,
         }
 

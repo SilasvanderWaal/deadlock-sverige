@@ -133,8 +133,8 @@ def test_parse_account_id():
 
 
 def test_rank_label_and_image():
-    assert stats.rank_label(0) == "Orankad"
-    assert stats.rank_label(None) == "Orankad"
+    assert stats.rank_label(0) == "Unranked"
+    assert stats.rank_label(None) == "Unranked"
     assert stats.rank_label(11) == "Initiate 1"
     assert stats.rank_label(36) == "Acolyte 6"
     assert stats.rank_label(116) == "Eternus 6"
@@ -271,7 +271,7 @@ async def test_feed_includes_stack_members_whose_history_is_late():
     for d in (ALVA, BO, CLEO):
         assert f"<@{d}>" in text, f"{d} saknas i inlägget"
     assert f"<@{DAN}>" not in text
-    assert any(f.name == "Protokollanteckning" for f in embed.fields)
+    assert any(f.name == "Stackens carry" for f in embed.fields)
 
     # Bos historik kommer senare: samma (match, lag) får inte postas igen
     add_match(BO, 77, team=0, won=1)
@@ -325,7 +325,7 @@ def test_rank_changes_baseline_is_silent():
     changes = stats.rank_changes()
     assert [(ch["old"], ch["new"]) for ch in changes] == [(0, 43)]
     from cogs.live import rank_message
-    assert "Kalibreringen är avslutad" in rank_message(changes[0])
+    assert "Placement klar" in rank_message(changes[0])
     stats.mark_rank_announced(ACC[ALVA], 43)
     assert stats.rank_changes() == []
 
@@ -415,6 +415,16 @@ def test_challenges_paid_once():
     assert stats.balance(ALVA) == stats.START_BALANCE + sum(a["reward"] for a in first)
 
 
+def test_role_holders_follow_renamed_roles():
+    reset_db()
+    with db.connect() as c:  # sparat av en äldre version, under rollens gamla namn
+        c.execute("INSERT INTO role_holders (role, discord_id) VALUES ('Gravgrävare', ?)", (ALVA,))
+    assert stats.role_holders("Feeder") == [ALVA], "gamla innehavare måste hittas så att rollen kan tas tillbaka"
+    stats.set_role_holder("Feeder", BO)
+    assert stats.role_holders("Feeder") == [BO]
+    assert stats.role_holders("Gravgrävare") == [], "raden under det gamla namnet ska vara borta"
+
+
 # --- kommandon med mockad Discord -------------------------------------------
 
 async def test_visibility_command():
@@ -433,14 +443,14 @@ async def test_visibility_command():
     assert stats.public_members() == []
     i = interaction(ALVA)
     await run(cog, i, None)
-    assert "sekretessbelagd" in sent_text(i.response.send_message)
+    assert "**privat**" in sent_text(i.response.send_message)
 
     await run(cog, interaction(ALVA), "offentlig")
     assert [r["discord_id"] for r in stats.public_members()] == [ALVA]
 
-    i = interaction(BO)  # saknar akt
+    i = interaction(BO)  # har inte länkat
     await run(cog, i, "offentlig")
-    assert "saknar akt" in sent_text(i.response.send_message)
+    assert "inte länkat" in sent_text(i.response.send_message)
     assert stats.get_public(BO) is None
 
 
@@ -575,8 +585,8 @@ def test_site_member_page_content():
     setup_site()
     html = site_client().get(f"/medlem/{ACC[ALVA]}").get_data(as_text=True)
     assert "Haze" in html              # hjälte ur katalogen
-    assert "Hjälte #2" in html         # hjälte som saknas i katalogen
-    assert "Orankad" in html
+    assert "Hero #2" in html           # hero som saknas i katalogen
+    assert "Unranked" in html
     assert "5/3/7" in html             # add_match standard: 5 kills, 3 deaths, 7 assists
 
 
@@ -594,7 +604,7 @@ def test_site_empty_register():
     stats.set_public(ALVA, False)  # den enda medlemmen har valt privat
     r = site_client().get("/")
     assert r.status_code == 200
-    assert "Registret är tomt" in r.get_data(as_text=True)
+    assert "Här var det tomt" in r.get_data(as_text=True)
 
 
 async def test_hero_catalog_fetched_once_per_day():
@@ -675,7 +685,7 @@ def test_inspect_parsing_and_view():
     # Dödsregistret: Alva (slot 1) dödade fiende i slot 7 två gånger, Bo en gång
     rows = {r["killer"]["slot"]: r["cells"] for r in v["matrices"][0]["rows"]}
     assert rows[1][0] == 2 and rows[2][0] == 1
-    assert v["verdict"].startswith("Vinst för förbundet")
+    assert v["verdict"].startswith("Vinst.")
     assert v["chart"]["points"][-1]["diff"] == (20001 + 20002 + 20003) - (20007 + 20008 + 20009)
     # Bara samtyckta får namn
     assert alva["name"] == "Alva" and v["players"][1]["name"] is None and v["players"][1]["member"] is None
@@ -708,7 +718,7 @@ def test_match_page_privacy_and_cache():
         assert "Alva Akt" in html and "Bo Byrå" in html
         assert "Cleo Hemlig" not in html and str(ACC[CLEO]) not in html, "sekretessbelagd medlem syns"
         assert "88001" not in html, "okänd spelares konto-ID syns"
-        assert "Vinst för förbundet" in html
+        assert "Vinst. Ingen vet riktigt hur" in html
         assert len(calls) == 2  # item-katalog + matchen
 
         client.get("/match/600")

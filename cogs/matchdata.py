@@ -16,33 +16,32 @@ INSTALL_SCRIPT = "https://raw.githubusercontent.com/deadlock-api/deadlock-api-in
 def explanation() -> discord.Embed:
     """Förklaringen: varför matcher saknas eller dröjer, och hur man installerar ingest-verktyget."""
     embed = discord.Embed(
-        title="Cirkulär 1/2026: om saknade och försenade matcher",
+        title="Var är min match?",
         description=(
             "Boten hämtar allt från Deadlock API. API:et får inte automatiskt veta om varje match som spelas, "
-            "utan bara om matcher som någon skickar in eller som det själv råkar samla in. För en vanlig medlem "
-            "kan det dröja **timmar, ibland mer än ett dygn**, innan en match syns. Boten kan inte påskynda det."
+            "utan bara om matcher som någon skickar in eller som det själv råkar samla in. För de flesta av oss "
+            "kan det ta **timmar, ibland mer än ett dygn**, innan en match dyker upp. Boten kan inte snabba på det."
         ),
         color=COLOR,
     )
     embed.add_field(
-        name="§ 1. Matcher som aldrig räknas",
+        name="Matcher som aldrig räknas",
         value=(
-            "Endast vanliga matcher (ranked och unranked) räknas. **Street Brawl** och övriga spellägen räknas inte, "
-            "enligt styrelsens beslut."
+            "Bara vanliga matcher (ranked och unranked) räknas. **Street Brawl** och andra spellägen räknas inte."
         ),
         inline=False,
     )
     embed.add_field(
-        name="§ 2. Matcher som dröjer",
+        name="Matcher som kommer sent",
         value=(
             "En match som når API:et sent kommer ändå med i statistiken vid nästa uppdatering. Den postas dock inte "
             "i matchflödet om den är äldre än 3 timmar när den dyker upp. Detaljstatistiken (skada, souls) kan "
-            "dröja ytterligare en stund."
+            "dröja lite till."
         ),
         inline=False,
     )
     embed.add_field(
-        name="§ 3. Åtgärd: ingest-verktyget",
+        name="Lösningen: ingest-verktyget",
         value=(
             f"API:et har ett gratis verktyg med öppen källkod ([källkod]({REPO})) som skickar in dina matcher medan du "
             "spelar. Det läser Steams lokala cache och skickar match-ID och nycklar, inget annat ur kontot. "
@@ -55,7 +54,7 @@ def explanation() -> discord.Embed:
         inline=False,
     )
     embed.add_field(
-        name="§ 4. Äldre matcher och alternativ",
+        name="Äldre matcher och alternativ",
         value=(
             "Gamla matcher skickas in genom att stänga Deadlock och köra verktyget en gång med `--own-matches` "
             f"(exakt sökväg per system finns i [källkoden]({REPO})). Vill du inte installera något kan du ladda upp "
@@ -65,11 +64,11 @@ def explanation() -> discord.Embed:
         inline=False,
     )
     embed.add_field(
-        name="§ 5. Kollektivt ansvar",
+        name="Hjälp gänget",
         value=(
-            "Verktyget skickar även in vännernas account-ID, så en medlem som kör det hjälper resten av förbundet "
-            "att synas. Styrelsen rekommenderar därför samtliga medlemmar att installera det. "
-            "Läget per medlem visas med `/matchdata status:True`."
+            "Verktyget skickar även in dina vänners account-ID, så kör du det hjälper du alla andra här att synas "
+            "också. Installera det, snälla. "
+            "Vem som har det igång ser du med `/matchdata status:True`."
         ),
         inline=False,
     )
@@ -85,7 +84,7 @@ def status_line(discord_id: int, s: dict | None) -> str:
         return f"<@{discord_id}>: prioriterat konto hos API:et."
     if s["friend_active"]:
         return f"<@{discord_id}>: delvis täckt, en Steam-vän kör verktyget."
-    return f"<@{discord_id}>: ingen insamling. Matcher dröjer."
+    return f"<@{discord_id}>: inget igång. Matcherna kommer när de kommer."
 
 
 class MatchData(commands.Cog):
@@ -101,16 +100,16 @@ class MatchData(commands.Cog):
         window = next((s["window_days"] for s in results if s), 14)
         own = sum(1 for s in results if s and s["last_upload_at"])
         embed = discord.Embed(
-            title="Insamlingsregister",
-            description="\n".join(status_line(m["discord_id"], s) for m, s in rows)[:4000] or "Inga medlemmar länkade.",
+            title="Vem skickar in matcher?",
+            description="\n".join(status_line(m["discord_id"], s) for m, s in rows)[:4000] or "Ingen har länkat något konto än.",
             color=COLOR,
         )
-        embed.set_footer(text=f"{own} av {len(members)} medlemmar kör verktyget själva. Gäller de senaste {window} dagarna.")
+        embed.set_footer(text=f"{own} av {len(members)} kör verktyget själva. Gäller de senaste {window} dagarna.")
         return embed
 
     @app_commands.command(name="matchdata", description="Varför matcher saknas eller dröjer, och hur man får dem snabbare")
     @app_commands.describe(
-        status="Visa även vilka medlemmar som har insamling igång",
+        status="Visa även vem som har verktyget igång",
         publicera="Posta i kanalen så att alla ser det (kräver Hantera meddelanden), t.ex. för att fästa",
     )
     async def matchdata(self, interaction: discord.Interaction, status: bool = False, publicera: bool = False):
@@ -119,7 +118,7 @@ class MatchData(commands.Cog):
         embeds = [explanation()]
         if status:
             embeds.append(await self.status_embed())
-        content = "Publicering kräver behörigheten Hantera meddelanden. Visas enbart för dig." if publicera and not public else None
+        content = "Du har inte behörigheten Hantera meddelanden, så det här syns bara för dig." if publicera and not public else None
         await interaction.followup.send(
             content, embeds=embeds, ephemeral=not public, allowed_mentions=discord.AllowedMentions.none()
         )

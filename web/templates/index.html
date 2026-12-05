@@ -2,10 +2,9 @@
 {% from "_macros.html" import rank, rate, winbar with context %}
 {% block content %}
 <section class="intro">
-  <p class="eyebrow">Protokoll · {{ periods[period] }}</p>
-  <h1>Förbundets register</h1>
-  <p class="lede">Sammanställning över medlemmarnas insatser på slagfältet. Vinster arkiveras som avvikelser,
-    förluster utreds i särskild ordning.</p>
+  <p class="eyebrow">{{ periods[period] }}</p>
+  <h1>Hur går det egentligen?</h1>
+  <p class="lede">Alla matcher, alla deaths, allt ni helst hade glömt. Siffrorna ljuger inte, tyvärr.</p>
 </section>
 
 <nav class="tabs" aria-label="Period">
@@ -16,17 +15,16 @@
 
 {% if not members %}
   <section class="panel empty">
-    <h2>Registret är tomt</h2>
-    <p>Samtliga medlemmar har begärt sekretess, eller så har ingen länkat sitt konto än. Styrelsen respekterar
-      sekretessen, om än med viss saknad.</p>
-    <p>Konton länkas med <code>/länka</code> i förbundets Discord.</p>
+    <h2>Här var det tomt</h2>
+    <p>Antingen har alla valt att vara privata, eller så har ingen länkat sitt konto än. Kanske lika bra.</p>
+    <p>Länka ditt konto med <code>/länka</code> i Discord.</p>
   </section>
 {% else %}
-  <section class="tally" aria-label="Förbundets summa">
-    <div class="tally__item"><span class="tally__value">{{ members|length }}</span><span class="tally__label">offentliga akter</span></div>
+  <section class="tally" aria-label="Totalt">
+    <div class="tally__item"><span class="tally__value">{{ members|length }}</span><span class="tally__label">spelare</span></div>
     <div class="tally__item"><span class="tally__value">{{ totals.games }}</span><span class="tally__label">matcher</span></div>
     <div class="tally__item"><span class="tally__value">{{ totals.wins }}</span><span class="tally__label">vinster</span></div>
-    <div class="tally__item"><span class="tally__value">{{ totals.deaths }}</span><span class="tally__label">dödsfall</span></div>
+    <div class="tally__item"><span class="tally__value">{{ totals.deaths }}</span><span class="tally__label">deaths</span></div>
   </section>
 
   <section class="toplists">
@@ -46,7 +44,7 @@
             {% endfor %}
           </ol>
         {% else %}
-          <p class="muted">Ingen uppfyller kraven ({{ min_games }} matcher) för perioden.</p>
+          <p class="muted">Ingen har spelat {{ min_games }} matcher under perioden.</p>
         {% endif %}
       </article>
     {% endfor %}
@@ -54,18 +52,18 @@
 
   <section class="panel">
     <header class="panel__head">
-      <h2>Medlemsförteckning</h2>
-      <p class="muted">Kvoter redovisas från {{ min_games }} matcher. Färre än så står inom parentes.</p>
+      <h2>Alla spelare</h2>
+      <p class="muted">Winrate och K/D räknas från {{ min_games }} matcher. Färre än så står inom parentes.</p>
     </header>
     <div class="table-scroll">
       <table class="table">
         <thead>
           <tr>
-            <th scope="col">Medlem</th>
+            <th scope="col">Spelare</th>
             <th scope="col">Rank</th>
             <th scope="col" class="num">Matcher</th>
             <th scope="col" class="num">V–F</th>
-            <th scope="col">Vinst</th>
+            <th scope="col">Winrate</th>
             <th scope="col" class="num">K/D</th>
             <th scope="col" class="num">KDA</th>
             <th scope="col">Senast spelat</th>

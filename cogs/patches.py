@@ -1,4 +1,4 @@
-"""Patchnoter: /patchnotes och automatisk publicering i PATCH_CHANNEL_ID."""
+"""Patch notes: /patchnotes och automatisk publicering i PATCH_CHANNEL_ID."""
 import logging
 from datetime import datetime, timezone
 
@@ -33,7 +33,7 @@ def chunks(text: str, size: int = CHUNK) -> list[str]:
             current = f"{current}\n{line}" if current else line
     if current:
         parts.append(current)
-    return parts or ["Patchen saknar text. Valve har talat utan att säga något."]
+    return parts or ["Patchen har ingen text. Typiskt Valve."]
 
 
 def patch_embed(p: dict, body: str, part: int | None = None, total: int | None = None) -> discord.Embed:
@@ -85,7 +85,7 @@ class Patches(commands.Cog):
             settings.patch_channel_id
         )
         parts = chunks(p["body"])
-        intro = "Valve har utfärdat ändringar i regelverket. Förbundet har diariefört dem nedan."
+        intro = "Ny patch. Dags att lära om allt du trodde att du kunde."
         name = p["title"][:100]
         if isinstance(channel, discord.ForumChannel):
             created = await channel.create_thread(
@@ -104,13 +104,13 @@ class Patches(commands.Cog):
             await thread.send(embed=patch_embed(p, body, i, len(parts)))
         stats.mark_patch_posted(p["link"], thread.id if thread else None)
 
-    @app_commands.command(name="patchnotes", description="Visa Valves senaste patchnoter (eller en äldre)")
+    @app_commands.command(name="patchnotes", description="Visa Valves senaste patch notes (eller en äldre)")
     @app_commands.describe(patch="Vilken patch (standard: den senaste)", hela="Skicka hela texten till dig privat")
     async def patchnotes(self, interaction: discord.Interaction, patch: str | None = None, hela: bool = False):
         p = stats.get_patch(patch)
         if p is None:
             await interaction.response.send_message(
-                "Inga patchnoter i arkivet än. Förbundet hämtar dem var 30:e minut.", ephemeral=True
+                "Boten har inte hämtat några patch notes än. Den kollar var 30:e minut.", ephemeral=True
             )
             return
         parts = chunks(p["body"])

@@ -101,7 +101,7 @@
 {# --- protokollet: scoreboard med vyer ---------------------------------- #}
 <section class="panel" id="protokoll">
   <header class="panel__head">
-    <h2>Protokoll</h2>
+    <h2>Scoreboard</h2>
     <div class="views" role="tablist" aria-label="Visa">
       {% for key, label in (("oversikt", "Overview"), ("strid", "Combat"), ("precision", "Accuracy"), ("ekonomi", "Economy"), ("bygge", "Build")) %}
         <button type="button" role="tab" data-view="{{ key }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>
@@ -123,8 +123,8 @@
           <th scope="col" class="num v-oversikt">Time dead</th>
 
           <th scope="col" class="num v-strid">Hero damage</th>
-          <th scope="col" class="num v-strid" title="Skada på hjältar per minut">DPM</th>
-          <th scope="col" class="num v-strid" title="Andel av lagets skada på hjältar">Damage share</th>
+          <th scope="col" class="num v-strid" title="Hero damage per minut">DPM</th>
+          <th scope="col" class="num v-strid" title="Andel av lagets hero damage">Damage share</th>
           <th scope="col" class="num v-strid">Damage taken</th>
           <th scope="col" class="num v-strid">Damage mitigated</th>
           <th scope="col" class="num v-strid" title="Healing och barriär på lagkamrater">Team healing</th>
@@ -134,7 +134,7 @@
 
           <th scope="col" class="num v-precision" title="Alla skott, även mot creeps och mål">Accuracy</th>
           <th scope="col" class="num v-precision">Hero accuracy</th>
-          <th scope="col" class="num v-precision" title="Andel av träffarna på hjältar som var huvudskott">Headshot %</th>
+          <th scope="col" class="num v-precision" title="Andel av träffarna på heroes som var headshots">Headshot %</th>
           <th scope="col" class="num v-precision">Headshot kills</th>
           <th scope="col" class="num v-precision" title="Hur stor andel av fiendernas skott som träffade spelaren">Incoming accuracy</th>
           <th scope="col" class="num v-precision">Missed parries</th>
@@ -216,7 +216,7 @@
   <p class="board__note muted">
     Kill participation är andelen av lagets kills där spelaren dödade eller assisterade. Avg. unspent souls är hur
     många souls spelaren i genomsnitt bar på utan att spendera. Håll muspekaren över en rubrik för förklaring.
-    Spelare utan offentlig akt visas bara med hjälte.
+    Spelare utan offentlig statistik visas bara som sin hero.
   </p>
 </section>
 
@@ -224,7 +224,7 @@
   {# --- dödsmatris ---------------------------------------------------------- #}
   <section class="panel">
     <header class="panel__head">
-      <h2>Dödsregister</h2>
+      <h2>Vem dödade vem</h2>
       <p class="muted">Rader dödade, kolumner dog.</p>
     </header>
     {% for mx in v.matrices %}
@@ -254,13 +254,13 @@
         </table>
       </div>
     {% endfor %}
-    <p class="muted board__note">Dödsfall utan mördare i laget (torn, neutrala, självmord) räknas inte här.</p>
+    <p class="muted board__note">Deaths utan någon i fiendelaget som dödade (torn, neutrals, självmord) räknas inte här.</p>
   </section>
 
   {# --- mål ------------------------------------------------------------------ #}
   <section class="panel">
     <header class="panel__head">
-      <h2>Fällda mål</h2>
+      <h2>Objectives</h2>
       <p class="muted">I tidsordning.</p>
     </header>
     {% if v.objectives %}
@@ -273,7 +273,7 @@
         {% endfor %}
       </ol>
     {% else %}
-      <p class="muted">Inga mål registrerades.</p>
+      <p class="muted">Inga objectives föll. Alla farmade bara.</p>
     {% endif %}
   </section>
 </div>

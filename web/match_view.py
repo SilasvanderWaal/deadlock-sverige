@@ -139,8 +139,8 @@ def build(data: dict, public: dict[int, dict], heroes: dict[int, dict], items: d
         p = {
             **raw,
             "member": member,
-            "name": (member.get("name") or "Namnlös medlem") if member else None,
-            "hero": heroes.get(raw["hero_id"]) or {"name": f"Hjälte #{raw['hero_id']}", "image": None, "color": None},
+            "name": (member.get("name") or "Namnlös spelare") if member else None,
+            "hero": heroes.get(raw["hero_id"]) or {"name": f"Hero #{raw['hero_id']}", "image": None, "color": None},
             "won": raw["team"] == data["winning_team"],
             "level": f["level"],
             "kd": raw["kills"] / max(raw["deaths"], 1),
@@ -206,11 +206,11 @@ def build(data: dict, public: dict[int, dict], heroes: dict[int, dict], items: d
     ]
     ours = [t for t in teams if t["ours"]]
     if len(ours) == 2:
-        verdict = "Internt ärende: förbundets medlemmar spelade mot varandra."
+        verdict = "Civil war: vi spelade mot varandra, så någon av oss förlorade garanterat."
     elif ours and ours[0]["won"]:
-        verdict = "Vinst för förbundet. Den har arkiverats som avvikelse."
+        verdict = "Vinst. Ingen vet riktigt hur, men vi tar den."
     elif ours:
-        verdict = "Förlust för förbundet. Ärendet är under utredning."
+        verdict = "Förlust. Det händer. Ganska ofta, faktiskt."
     else:
         verdict = None
 
@@ -219,7 +219,7 @@ def build(data: dict, public: dict[int, dict], heroes: dict[int, dict], items: d
         "match_mode": data["match_mode"], "game_mode": data["game_mode"], "not_scored": data["not_scored"],
         "winner": TEAM_NAMES[data["winning_team"]] if data["winning_team"] in (0, 1) else None,
         "verdict": verdict, "teams": teams, "players": players,
-        "banned": [heroes.get(h) or {"name": f"Hjälte #{h}", "image": None} for h in data["banned_hero_ids"]],
+        "banned": [heroes.get(h) or {"name": f"Hero #{h}", "image": None} for h in data["banned_hero_ids"]],
         "objectives": objectives,
         "chart": souls_chart(players, duration, objectives, data.get("mid_boss") or []),
         "matrices": matrices,
