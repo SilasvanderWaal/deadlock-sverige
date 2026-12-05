@@ -122,6 +122,9 @@ i `deadlock_api.html_to_markdown`; `cogs/patches.py` sparar i tabellen `patches`
   välkomna. Skämten riktas mot spel, förluster och statistik, aldrig mot grupper av människor eller någons person.
   Inga utropstecken eller smileys i regel- och hjälptext. Ändra inte tonen utan att fråga.
 - Bara slash-kommandon, inga privilegierade intents. Bara `discord.Intents.default()`.
+- Kommandokanal: med `COMMAND_CHANNEL_ID` stoppar `ForbundTree.interaction_check` (`bot.py`) kommandon i andra kanaler
+  och svarar ephemeral med en länk (`command_channel.redirect_text`). Undantag: trådar i kanalen, DM, autocomplete och
+  moderatorer (Hantera meddelanden). Nya kommandon omfattas automatiskt.
 - `members.public_stats`: offentligt är standard (**ägarens beslut 2026-11-28**: statistiken är redan publik i API:et).
   Den som valt privat med `/synlighet` (`visibility_set_at` satt) får aldrig synas på hemsidan, inte ens som lagkamrat
   eller motståndare (`stats.private_member_accounts`).

@@ -5,6 +5,7 @@ import discord
 from discord.ext import commands
 
 import db
+from command_channel import redirect_text
 from config import settings
 from deadlock_api import DeadlockAPI
 
@@ -15,10 +16,22 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 EXTENSIONS = ("cogs.members", "cogs.leaderboard", "cogs.compare", "cogs.fun", "cogs.patches", "cogs.social", "cogs.live", "cogs.deep", "cogs.reports", "cogs.economy", "cogs.matchdata", "cogs.help")
 
 
+class ForbundTree(discord.app_commands.CommandTree):
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        """Kommandon utanför kommandokanalen besvaras bara med en länk dit (se command_channel)."""
+        text = redirect_text(interaction, settings.command_channel_id)
+        if text is None:
+            return True
+        await interaction.response.send_message(text, ephemeral=True)
+        return False
+
+
 class ForbundBot(commands.Bot):
     def __init__(self):
         # Bara slash-kommandon behövs: inga privilegierade intents.
-        super().__init__(command_prefix=commands.when_mentioned, intents=discord.Intents.default())
+        super().__init__(
+            command_prefix=commands.when_mentioned, intents=discord.Intents.default(), tree_cls=ForbundTree
+        )
         self.api = DeadlockAPI(settings.api_key, steam_key=settings.steam_api_key)
 
     def home_guild(self) -> discord.Guild | None:

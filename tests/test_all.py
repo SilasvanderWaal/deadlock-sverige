@@ -940,6 +940,44 @@ def test_resolve_vanity_with_steam_key_never_leaks_key():
     assert all("x-api-key" not in r.headers for r in seen), "Deadlock-nyckeln får aldrig skickas till Steam"
 
 
+def test_commands_only_in_command_channel():
+    import discord
+    from command_channel import redirect_text
+    CMD, OTHER, THREAD = 500, 501, 502
+
+    def inter(channel_id, *, parent=None, guild=True, mod=False, kind=discord.InteractionType.application_command):
+        i = MagicMock()
+        i.guild = MagicMock() if guild else None
+        i.type = kind
+        i.channel_id = channel_id
+        i.channel = MagicMock(parent_id=parent)
+        i.permissions.manage_messages = mod
+        return i
+
+    assert redirect_text(inter(OTHER), None) is None, "ingen kommandokanal: överallt"
+    assert redirect_text(inter(CMD), CMD) is None
+    assert redirect_text(inter(THREAD, parent=CMD), CMD) is None, "trådar i kommandokanalen"
+    assert redirect_text(inter(OTHER, guild=False), CMD) is None, "direktmeddelanden"
+    assert redirect_text(inter(OTHER, mod=True), CMD) is None, "moderatorer, t.ex. /matchdata publicera"
+    assert redirect_text(inter(OTHER, kind=discord.InteractionType.autocomplete), CMD) is None
+    assert f"<#{CMD}>" in redirect_text(inter(OTHER), CMD)
+    assert redirect_text(inter(THREAD, parent=OTHER), CMD) is not None, "tråd i fel kanal"
+
+    import bot as bot_module
+    i = inter(OTHER)
+    i.response.send_message = AsyncMock()
+    original = bot_module.settings
+    bot_module.settings = MagicMock(command_channel_id=CMD)
+    try:
+        tree = bot_module.ForbundTree.__new__(bot_module.ForbundTree)
+        assert asyncio.run(tree.interaction_check(i)) is False
+        assert i.response.send_message.call_args.kwargs["ephemeral"] is True
+        assert f"<#{CMD}>" in i.response.send_message.call_args.args[0]
+        assert asyncio.run(tree.interaction_check(inter(CMD))) is True
+    finally:
+        bot_module.settings = original
+
+
 def test_player_command_in_discord():
     setup_site()
     add_match(ALVA, 650, team=0, won=1, start=NOW - 3 * HOUR)

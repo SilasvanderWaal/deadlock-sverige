@@ -16,6 +16,8 @@ class Settings:
     profile_forum_id: int | None = int(os.environ["PROFILE_FORUM_ID"]) if os.getenv("PROFILE_FORUM_ID") else None
     patch_channel_id: int | None = int(os.environ["PATCH_CHANNEL_ID"]) if os.getenv("PATCH_CHANNEL_ID") else None
     match_channel_id: int | None = int(os.environ["MATCH_CHANNEL_ID"]) if os.getenv("MATCH_CHANNEL_ID") else None
+    # Valfritt: slash-kommandon körs bara här (och i trådar i kanalen); i andra kanaler svarar boten med en länk hit.
+    command_channel_id: int | None = int(os.environ["COMMAND_CHANNEL_ID"]) if os.getenv("COMMAND_CHANNEL_ID") else None
     match_feed_minutes: int = int(os.getenv("MATCH_FEED_MINUTES", "10"))
     # Veckorapport och patchpåverkan. Utelämnad = samma kanal som matchflödet.
     report_channel_id: int | None = int(os.environ["REPORT_CHANNEL_ID"]) if os.getenv("REPORT_CHANNEL_ID") else None

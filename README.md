@@ -41,6 +41,13 @@ K/D och winrate kräver minst 5 matcher för att en medlem ska synas i rankingar
 4. Öppna länken och bjud in boten.
 5. Slå på **Developer Mode** (Inställningar → Avancerat), högerklicka på servern → **Kopiera server-ID** till `GUILD_ID`.
 
+## 1b. Kommandokanal (valfritt)
+
+Sätt `COMMAND_CHANNEL_ID` till en kanal (t.ex. `#bot`) för att samla alla slash-kommandon där. Körs ett kommando i
+en annan kanal svarar boten bara den som skrev det, med en länk till kommandokanalen. Trådar i kommandokanalen och
+direktmeddelanden fungerar som vanligt, och moderatorer (*Hantera meddelanden*) får köra kommandon överallt, till
+exempel `/matchdata publicera:True` i en infokanal. Utan inställningen fungerar kommandon i alla kanaler.
+
 ## 2. Rank-badges (roller)
 
 Boten skapar en roll per rank (Initiate ... Eternus) och ger medlemmen exakt en av dem.
