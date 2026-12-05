@@ -1,0 +1,19 @@
+# Nytt i boten och på hemsidan
+
+Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Nyast överst. En rubrik är
+`## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
+en ändrad rubrik räknas som ny och postas igen.
+
+## 2026-12-05: Fiender med namn, ny matchsida och mindre byråkrati
+
+- Boten har slutat låta som Skatteverket. Samma statistik, mer galghumor.
+- **Feeder** räknas nu på deaths per match, inte totalt. Att spela mest är inte längre samma sak som att dö mest.
+- **Kopiera build** på hemsidans matchsida: klistra in i spelets Build Editor och spela som någon som vet vad de gör.
+- Motståndare har namn på hemsidan. Klicka på en för att se rank, heroes och hur det har gått mot er.
+- **/spelare** slår upp vem som helst, med konto-ID, Steam-namn eller Steam-länk (även /id/-länkar).
+- Kommandon körs i kommandokanalen. Försöker du någon annanstans får du en länk dit.
+- Veckorapport, awards, bets och veckans roller har fått egna kanaler. Veckans awards postas varje måndag, med en kort förklaring per award.
+- Profilforumet rensar gamla hero-taggar, så alla får sina tre mains.
+- Ny sida på hemsidan: **Senaste matcher**, guldknappen uppe till höger. Klicka på en match för allt.
+- "Stack" är borttaget. **/stacks** heter nu **/duos**, och fyra till sex personer är Kvartetten, Kvintetten och Sextetten.
+- "Spelar ofta med" syns direkt på medlemssidan i stället för längst ner.

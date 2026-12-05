@@ -450,6 +450,48 @@ def test_weekly_awards_posted_once_on_monday():
     assert set(stats.AWARD_BLURBS) == {m for m, _, _ in stats.AWARDS}, "varje award har en beskrivning"
 
 
+def test_changelog_posts_only_new_entries():
+    import changelog
+    from cogs.changelog import Changelog
+    text = """# Nytt
+
+Inledning som inte är en post.
+
+## 2026-12-07: Tredje
+- c
+
+## 2026-12-06: Andra
+- b
+
+## 2026-12-05: Första
+- a
+"""
+    entries = changelog.parse(text)
+    assert [(e["date"], e["title"], e["body"]) for e in entries] == [
+        ("2026-12-07", "Tredje", "- c"), ("2026-12-06", "Andra", "- b"), ("2026-12-05", "Första", "- a")]
+    assert all(changelog.parse(Path(changelog.PATH).read_text(encoding="utf-8"))), "riktiga CHANGELOG.md går att läsa"
+
+    reset_db()
+    channel = MagicMock(send=AsyncMock())
+    cog = Changelog.__new__(Changelog)
+    cog.bot = MagicMock()
+    cog.bot.get_channel.return_value = channel
+    real_load, real_settings = changelog.load, sys.modules["cogs.changelog"].settings
+    sys.modules["cogs.changelog"].settings = MagicMock(changelog_channel_id=42)
+    try:
+        changelog.load = lambda: entries[2:]
+        assert asyncio.run(cog.post_new()) == 1, "första gången: bara senaste posten"
+        changelog.load = lambda: entries
+        assert asyncio.run(cog.post_new()) == 2
+        assert [c.kwargs["embed"].title for c in channel.send.call_args_list] == ["Första", "Andra", "Tredje"], "äldst först"
+        assert asyncio.run(cog.post_new()) == 0, "inget postas två gånger"
+        sys.modules["cogs.changelog"].settings = MagicMock(changelog_channel_id=None)
+        changelog.load = lambda: changelog.parse("## 2026-12-08: Fjärde\n- d\n") + entries
+        assert asyncio.run(cog.post_new()) == 0, "utan kanal postas inget"
+    finally:
+        changelog.load, sys.modules["cogs.changelog"].settings = real_load, real_settings
+
+
 def test_challenges_list_every_member():
     """Regression 2026-11-28: bara de fem med mest framsteg visades."""
     reset_db()

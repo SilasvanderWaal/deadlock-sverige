@@ -120,9 +120,16 @@ Varje sorts automatiskt inlägg kan få en egen kanal. Boten behöver *Send Mess
 | `AWARDS_CHANNEL_ID` | Veckans awards (måndagar 09:00, de senaste 7 dagarna, samma som `/utmärkelser period:vecka`) |
 | `BETS_CHANNEL_ID` | Avgjorda bets, veckopengen, veckans utmaningar och klarade utmaningar |
 | `ACHIEVEMENTS_CHANNEL_ID` | Veckans prestationsroller |
+| `CHANGELOG_CHANNEL_ID` | Patch notes för boten och hemsidan, ur `CHANGELOG.md` (ingen reservkanal: tom = postas inte) |
 
 En kanal som inte är inställd faller tillbaka på `REPORT_CHANNEL_ID`, och sedan på `MATCH_CHANNEL_ID`. Utan någon
 av dem postas inget automatiskt, men kommandona fungerar ändå.
+
+### Patch notes för boten och hemsidan
+
+Nya rubriker i `CHANGELOG.md` postas i `CHANGELOG_CHANNEL_ID` när en ny version startar, äldst först. Första gången
+postas bara den senaste posten. En rubrik är `## ÅÅÅÅ-MM-DD: Titel` och punkterna under den blir inlägget. Ändra inte
+en rubrik som redan är postad, då postas den igen.
 
 ## 4. Kör lokalt
 

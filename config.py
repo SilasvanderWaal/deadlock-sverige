@@ -21,6 +21,8 @@ class Settings:
     match_feed_minutes: int = int(os.getenv("MATCH_FEED_MINUTES", "10"))
     # Veckorapport och patchpåverkan. Utelämnad = samma kanal som matchflödet.
     report_channel_id: int | None = int(os.environ["REPORT_CHANNEL_ID"]) if os.getenv("REPORT_CHANNEL_ID") else None
+    # Patch notes för boten och hemsidan (CHANGELOG.md). Ingen reservkanal: utan den postas inget.
+    changelog_channel_id: int | None = int(os.environ["CHANGELOG_CHANNEL_ID"]) if os.getenv("CHANGELOG_CHANNEL_ID") else None
     # Egna kanaler per sorts inlägg (se channels.py). Utelämnad = REPORT_CHANNEL_ID, sedan MATCH_CHANNEL_ID.
     awards_channel_id: int | None = int(os.environ["AWARDS_CHANNEL_ID"]) if os.getenv("AWARDS_CHANNEL_ID") else None
     bets_channel_id: int | None = int(os.environ["BETS_CHANNEL_ID"]) if os.getenv("BETS_CHANNEL_ID") else None

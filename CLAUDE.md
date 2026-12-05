@@ -59,6 +59,10 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
 - Infokanaler (`channels.py`): `REPORT_CHANNEL_ID` (veckorapport, patchpåverkan), `AWARDS_CHANNEL_ID` (veckans awards),
   `BETS_CHANNEL_ID` (bets, veckopeng, utmaningar), `ACHIEVEMENTS_CHANNEL_ID` (prestationsroller). Saknad kanal faller
   tillbaka på `REPORT_CHANNEL_ID` och sedan `MATCH_CHANNEL_ID`. Nya automatiska inlägg hämtar kanal med `channels.resolve`.
+- Patch notes för boten och hemsidan: `CHANGELOG.md` (`changelog.py` läser, `cogs/changelog.py` postar nya rubriker i
+  `CHANGELOG_CHANNEL_ID` efter start; postade rubriker i `meta.changelog_posted`). **Varje ändring som märks för
+  medlemmarna får en punkt i en ny eller dagens oposterade post**, i botens vardagliga ton; interna ändringar gör det
+  inte. Ändra aldrig en redan postad rubrik (den postas då igen); lägg en ny post överst.
 - `cogs/reports.py`: jobb var 15:e minut. Veckans awards måndagar 09:00 (`meta.awards_week`, `deep.awards_embed`). Veckorapport måndagar 09:00 Europe/Stockholm (`meta.weekly_report` = ISO-vecka,
   så omstarter inte dubblerar), patchpåverkan när en patch är 7–10 dagar gammal (`patches.impact_posted`).
   `rank_history` får en rad per ny badge (baslinje från `ranks` vid `db.init()`) och driver "rankrörelser".

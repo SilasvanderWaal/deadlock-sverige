@@ -18,7 +18,7 @@ SECTIONS = (
     ("Patches", "Patch notes"),
     ("MatchData", "Om matchdata"),
 )
-HIDDEN = {"Help"}
+HIDDEN = {"Help", "Changelog"}  # cogs utan kommandon
 
 
 def _usage(cmd: app_commands.Command, mention: str) -> str:
