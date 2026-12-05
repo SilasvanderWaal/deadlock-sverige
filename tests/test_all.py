@@ -549,7 +549,10 @@ def test_monday_preview_changes_nothing_and_flags_missing_permissions():
     titles = [e.title for e in sent]
     assert "Veckans awards" in titles and "Veckans roller" in titles and any(t and t.startswith("Veckans utmaningar") for t in titles)
     assert any(e.author.name == "Förhandsvisning · #awards" for e in sent)
-    assert f"<@{ALVA}>" in next(e for e in sent if e.title == "Veckans roller").description
+    roles = next(e for e in sent if e.title == "Veckans roller").description
+    assert f"**Veckans MVP**: <@{ALVA}>, bäst K/D, 10.00 på 6 matcher" in roles, "varför man fick rollen"
+    assert f"**Unstoppable**: <@{ALVA}>, 6 vinster i rad" in roles
+    assert "**Tiltad**: ingen den här veckan" in roles
 
     # Ingenting har hänt på riktigt
     assert (stats.balance(ALVA), stats.balance(BO)) == balances, "ingen veckopeng"
@@ -564,6 +567,107 @@ def test_monday_preview_changes_nothing_and_flags_missing_permissions():
 def discord_embed(chars):
     import discord
     return discord.Embed(description="x" * chars)
+
+
+X, Y, W = 7001, 7002, 7003  # motståndare utanför servern
+
+
+def add_roster(match_id, *players):
+    """players: (account_id, team)."""
+    with db.connect() as c:
+        c.executemany("INSERT INTO match_roster (match_id, account_id, team, hero_id) VALUES (?, ?, ?, 1)",
+                      [(match_id, a, t) for a, t in players])
+
+
+def setup_nemesis():
+    reset_db()
+    add_members(ALVA, BO, CLEO)
+    add_match(ALVA, 1, team=0, won=0, start=NOW - 9 * HOUR); add_roster(1, (ACC[ALVA], 0), (X, 1), (Y, 1), (W, 0))
+    add_match(ALVA, 2, team=0, won=0, start=NOW - 8 * HOUR); add_match(BO, 2, team=0, won=0, start=NOW - 8 * HOUR)
+    add_roster(2, (ACC[ALVA], 0), (ACC[BO], 0), (X, 1))      # duo: X räknas en gång
+    add_match(ALVA, 3, team=0, won=1, start=NOW - 7 * HOUR); add_roster(3, (ACC[ALVA], 0), (X, 1), (W, 1))
+    add_match(BO, 4, team=1, won=0, start=NOW - 6 * HOUR); add_roster(4, (ACC[BO], 1), (X, 0), (W, 0))
+    add_match(ALVA, 5, team=0, won=1, start=NOW - 5 * HOUR); add_match(CLEO, 5, team=1, won=0, start=NOW - 5 * HOUR)
+    add_roster(5, (ACC[ALVA], 0), (ACC[CLEO], 1), (X, 1))   # internmatch: räknas inte
+    add_match(ALVA, 6, team=0, won=1, start=NOW - 4 * HOUR); add_roster(6, (ACC[ALVA], 0), (W, 1))
+    add_match(ALVA, 7, team=0, won=1, start=NOW - 3 * HOUR); add_roster(7, (ACC[ALVA], 0), (W, 1))
+
+
+def test_nemesis_counts_each_match_once_and_skips_internal_games():
+    setup_nemesis()
+    us = {ACC[ALVA], ACC[BO], ACC[CLEO]}
+    result = stats.nemeses(us)
+    x = next(r for r in result["nemesis"] if r["account_id"] == X)
+    assert (x["games"], x["wins"], x["losses"]) == (4, 3, 1), "match 1, 2 (en gång), 3 och 4; inte internmatch 5"
+    assert [r["account_id"] for r in result["victims"]] == [W], "W: lagkamrat i match 1, motståndare i 3, 4, 6 och 7"
+    assert result["victims"][0]["losses"] == 3
+    assert all(r["account_id"] not in us for r in result["nemesis"] + result["victims"])
+
+    alva = stats.nemeses(us, account_id=ACC[ALVA])
+    assert [(r["account_id"], r["games"], r["wins"]) for r in alva["nemesis"]] == [(X, 3, 2)], "match 1, 2 och 3"
+    assert stats.nemeses(us, min_games=5)["nemesis"] == []
+    assert stats.nemeses(us, since=NOW - 3.5 * HOUR)["victims"] == [], "perioden gäller"
+
+    heroes = stats.hero_nemeses(us)
+    assert [(r["hero_id"], r["games"], r["wins"]) for r in heroes["nemesis"]] == [(1, 9, 5)]
+    mine = stats.hero_nemeses(us, account_id=ACC[ALVA])
+    assert [(r["hero_id"], r["games"], r["losses"]) for r in mine["victims"]] == [(1, 7, 4)], "Alvas matcher 1, 2, 3, 6, 7"
+    assert stats.hero_nemeses(us, min_games=10)["nemesis"] == []
+
+
+def test_refresh_rosters_fetches_missing_and_retries_young_matches():
+    reset_db()
+    add_members(ALVA)
+    add_match(ALVA, 10, start=NOW - HOUR)
+    add_match(ALVA, 11, start=NOW - 10 * 86400)
+
+    class API:
+        calls, names = [], []
+        async def match_rosters(self, ids):
+            self.calls.append(list(ids))
+            return {10: [{"account_id": X, "team": 1, "hero_id": 2, "kills": 1, "deaths": 2, "assists": 3},
+                         {"account_id": ACC[ALVA], "team": 0, "hero_id": 1, "kills": 0, "deaths": 0, "assists": 0}]}
+        async def steam_names(self, ids):
+            self.names.append(sorted(ids))
+            return {X: "Fienden"}
+    api = API()
+    assert asyncio.run(stats.refresh_rosters(api, now=NOW)) == 1
+    assert api.calls == [[10, 11]], "nyast först, ett anrop"
+    assert stats.steam_name_map([X]) == {X: "Fienden"}
+    assert asyncio.run(stats.refresh_rosters(api, now=NOW + 60)) == 0 and len(api.calls) == 1, "11 är för gammal för nytt försök"
+    add_match(ALVA, 12, start=NOW)
+    asyncio.run(stats.refresh_rosters(api, now=NOW + 120))
+    assert api.calls[-1] == [12]
+    asyncio.run(stats.refresh_rosters(api, now=NOW + 2 * HOUR))
+    assert api.calls[-1] == [12], "API:et saknade 12: nytt försök efter en timme, medan matchen är ung"
+    assert stats.site_player_allowed(X), "motståndare ur match_roster får spelarsida"
+
+
+def test_nemesis_on_site_and_in_discord():
+    setup_nemesis()
+    stats.save_steam_names({X: "Ärkefienden", W: "Slagpåsen"})
+    stats.set_display_name(ALVA, "Alva Akt")
+    html = site_client().get(f"/medlem/{ACC[ALVA]}").get_data(as_text=True)
+    assert "Äger Alva Akt" in html and "Ärkefienden" in html and f"/spelare/{X}" in html
+    assert "Favoritoffer" in html and "Slagpåsen" in html
+    with db.connect() as c:
+        c.execute("INSERT INTO heroes (hero_id, name, image, color) VALUES (1, 'Haze', NULL, NULL)")
+    hero_page = site_client().get("/hero/haze").get_data(as_text=True)
+    assert "Mot oss har Haze vunnit 5 av 9" in hero_page
+
+    stats.set_public(CLEO, False)
+    from cogs.social import Social
+    cog = Social.__new__(Social)
+    cog.bot = MagicMock()
+    cog.bot.api = FakeAPI({deadlock_api.HEROES_PATH: [{"id": 1, "name": "Haze"}]})
+    interaction = MagicMock()
+    interaction.response.send_message = AsyncMock()
+    asyncio.run(Social.nemesis.callback(cog, interaction, None, "totalt"))
+    embed = interaction.response.send_message.call_args.kwargs["embed"]
+    fields = {f.name: f.value for f in embed.fields}
+    assert fields["Spelare som äger oss"] == "**Ärkefienden** vann 3 av 4, oftast som Haze"
+    assert fields["Favoritoffer"] == "**Slagpåsen** förlorade 3 av 4, oftast som Haze", "W vann match 4 mot Bo"
+    assert fields["Heroes som äger oss"] == "**Haze** 56 % (5/9)", "varje motståndare i varje match: 9 möten med Haze"
 
 
 def test_challenges_list_every_member():

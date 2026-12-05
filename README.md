@@ -17,6 +17,7 @@
 | `/hero [hero] [medlem] [period]` | Vem på servern som är bäst på en hero, en person på en hero, eller någons alla heroes |
 | `/utmärkelser [period]` | Awards: mest hero damage, mest damage taken, mest souls, last hits, assists, bosskada, rekordmatcher |
 | `/spelare konto` | Slå upp vem som helst (konto-ID, profil-länk eller Steam-namn): rank, mains och hur det gått mot och med oss |
+| `/nemesis [medlem] [period]` | Heroes och spelare som äger oss, och våra favoritoffer |
 | `/match [match_id] [medlem]` | En hel match med alla tolv spelare och våra builds (standard: senaste matchen) |
 | `/veckorapport` | Senaste 7 dagarna: MVP, flest matcher, feeder, rankändringar, loss streak, tragiskaste match, bästa duo |
 | `/skam [period]` | Skamväggen: längsta loss streaks, pågående streaks, och motvilligt den längsta win streaken |
@@ -194,6 +195,8 @@ databas som boten. Alla länkade medlemmar syns som standard, eftersom statistik
 Den som inte vill synas kör `/synlighet läge:privat` och försvinner då helt från sidan, även som lagkamrat.
 
 - Topplistor per period och en sida per medlem (heroes, senaste matcher, vem man spelar ofta med).
+- **Nemesis** på medlemssidan: vilka heroes (och spelare, om ni mötts flera gånger) som vinner oftast mot
+  medlemmen, och vilka som förlorar. Hero-sidan visar hur det gått för heroen mot er.
 - **Heroes** (`/heroes`): alla heroes ni spelat med winrate, och en sida per hero (`/hero/haze`) med vem som spelar
   den och senaste matcherna. Hero-ikonerna på hela sidan länkar dit.
 - **Senaste matcher** (guldknappen i sidhuvudet, `/matcher`): alla matcher nyast först, 25 per sida. Medlemmar som

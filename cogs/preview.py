@@ -127,8 +127,8 @@ class Preview(commands.Cog):
             description=f"**Veckans awards**: ingen har {stats.MIN_GAMES_RATE} matcher den senaste veckan, så inget postas.",
             color=COLOR))
 
-        winners = stats.achievement_winners(int(time.time()) - WEEK)
-        roles = discord.Embed(title="Veckans roller", description="\n".join(role_line(n, winners[n]) for n in stats.ACHIEVEMENT_ROLES),
+        results = stats.achievement_results(int(time.time()) - WEEK)
+        roles = discord.Embed(title="Veckans roller", description="\n".join(role_line(n, results[n]) for n in stats.ACHIEVEMENT_ROLES),
                               color=0xB8860B)
         embeds.append(preview(roles, channels.ACHIEVEMENTS, guild))
 

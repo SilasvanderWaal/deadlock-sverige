@@ -10,7 +10,7 @@ SECTIONS = (
     ("Leaderboard", "Topplistor"),
     ("Compare", "Jämförelser"),
     ("Deep", "Mer statistik"),
-    ("Social", "Lagkamrater, duos och trios"),
+    ("Social", "Lagkamrater, duos och nemesis"),
     ("Reports", "Rapporter och skam"),
     ("Live", "Just nu"),
     ("Economy", "Kronor, bets och utmaningar"),

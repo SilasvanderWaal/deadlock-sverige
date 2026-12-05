@@ -17,7 +17,7 @@ att kanalerna finns och att boten har behörighet. Ändrar ingenting. Hör inte 
 från hero-ikonerna på resten av hemsidan. Webbversionen av forumtaggarna, utan Discords gräns på 20. All data finns
 redan i `matches` och `heroes`. Bara offentliga medlemmar, som resten av hemsidan.
 
-## 3. Nemesis och favoritoffer (M–L)
+## 3. Nemesis och favoritoffer (M–L) ✔ (`/nemesis`, medlemssidan, hero-sidan)
 
 Motståndare som slagit er flest gånger, och de ni oftast besegrar, på hemsidan och i Discord. Idag vet vi bara vilka
 motståndarna var i matcher som någon öppnat på hemsidan (`match_players`). För en komplett lista behöver varje ny

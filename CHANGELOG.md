@@ -4,6 +4,16 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
+## 2026-12-05: Nemesis
+
+- **/nemesis** visar vilka heroes som äger er, och vilka ni äger. Rat King har vunnit 27 av 38 mot er. Ni vet vem ni är.
+- Möter ni samma spelare flera gånger syns de också, som nemesis eller favoritoffer. Det händer mer sällan än man tror.
+- Medlemssidan på hemsidan visar din personliga nemesis, och varje hero-sida visar hur det har gått mot den heroen.
+
+## 2026-12-05: Varför fick jag den här rollen?
+
+- Veckans roller säger nu varför du fick dem, till exempel "Feeder: flest deaths per match, 8.2 i snitt på 16 matcher". Ingen kan längre skylla på en bugg.
+
 ## 2026-12-05: Heroes på hemsidan
 
 - Ny sida **Heroes** på hemsidan: alla heroes ni har spelat, med winrate och hur många som spelar dem. Längst ner de ingen har rört, av goda skäl.

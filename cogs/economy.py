@@ -38,9 +38,11 @@ def week_bounds(now: datetime | None = None) -> tuple[str, int, int]:
     return f"{iso.year}-W{iso.week:02d}", int(monday.timestamp()), int((monday + timedelta(days=7)).timestamp())
 
 
-def role_line(name: str, winner: int | None) -> str:
-    """En rad i "Veckans roller" (används även av förhandsvisningen)."""
-    return f"**{name}**: " + (f"<@{winner}>" if winner else ROLE_VACANT[name])
+def role_line(name: str, result: dict | None) -> str:
+    """En rad i "Veckans roller", med varför (används även av förhandsvisningen)."""
+    if not result:
+        return f"**{name}**: {ROLE_VACANT[name]}"
+    return f"**{name}**: <@{result['discord_id']}>, {result['reason']}"
 
 
 def kr(n: int) -> str:
@@ -134,7 +136,8 @@ class Economy(commands.Cog):
 
     async def rotate_roles(self, guild: discord.Guild) -> discord.Embed | None:
         """Ger veckans prestationsroller till vinnarna och tar dem från förra veckans innehavare."""
-        winners = stats.achievement_winners(int(time.time()) - WEEK)
+        results = stats.achievement_results(int(time.time()) - WEEK)
+        winners = {name: r["discord_id"] if r else None for name, r in results.items()}
         lines, problems = [], []
         for name in stats.ACHIEVEMENT_ROLES:
             winner = winners[name]
@@ -167,7 +170,7 @@ class Economy(commands.Cog):
                 log.exception("Prestationsroll %s misslyckades", name)
                 problems.append(name)
                 continue
-            lines.append(role_line(name, winner))
+            lines.append(role_line(name, results[name]))
         embed = discord.Embed(title="Veckans roller", description="\n".join(lines), color=GOLD)
         if problems:
             embed.set_footer(text=f"Kunde inte dela ut: {', '.join(problems)}. Boten behöver Manage Roles och en roll ovanför dessa.")

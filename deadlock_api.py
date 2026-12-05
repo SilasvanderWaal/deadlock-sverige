@@ -35,6 +35,7 @@ STEAM_PROFILES_PATH = "/v1/players/steam"            # ?account_ids=1,2,3 (max 1
 INGEST_STATUS_PATH = "/v1/players/{account_id}/ingest-status"  # laddar någon upp matcher för kontot? (14 dagars fönster)
 ACTIVE_PATH ="/v1/matches/active"        # ?account_ids=1,2,3. OBS: bara topp 200 i spelets Watch-flik
 METADATA_BULK_PATH = "/v1/matches/metadata"  # delar kvot med analytics (MB lästa); filtrera hårt
+ROSTER_BATCH = 50  # matcher per anrop i match_rosters (~2,3 MB svar, ~50 MB kvot)
 SCOREBOARD_PATH = "/v1/analytics/scoreboards/players"  # ett mått per anrop (~2 MB av analytics-kvoten)
 ITEMS_PATH = "/v1/assets/items/by-type/upgrade"        # bara shop-items, inte abilities
 RANK_IMAGE_URL = BASE_URL + "/v1/assets/ranks/{tier}/{subrank}/image"  # publik PNG, går att länka direkt
@@ -552,6 +553,32 @@ class DeadlockAPI:
             for i in data
             if "id" in i and i.get("shopable", True)
         ]
+
+    async def match_rosters(self, match_ids: list[int]) -> dict[int, list[dict]]:
+        """Alla spelare i matcherna: {match_id: [{account_id, team, hero_id, kills, deaths, assists}]}.
+
+        Bulk-metadata med bara spelarinfo: ~0,36 MB lästa per match (×2,7 i kvoten, alltså ~1 MB), mätt 2026-12-05.
+        Matcher som API:et inte har än saknas i svaret. Högst ROSTER_BATCH matcher per anrop.
+        """
+        if not match_ids:
+            return {}
+        data = await self._get(METADATA_BULK_PATH, {
+            "match_ids": ",".join(str(m) for m in match_ids), "limit": len(match_ids),
+            "include_player_info": "true", "include_player_kda": "true",
+        })
+        out = {}
+        for m in data or []:
+            players = []
+            for p in m.get("players") or []:
+                if not p.get("account_id"):
+                    continue
+                players.append({
+                    "account_id": int(p["account_id"]), "team": _team(p.get("team")), "hero_id": p.get("hero_id"),
+                    "kills": p.get("kills") or 0, "deaths": p.get("deaths") or 0, "assists": p.get("assists") or 0,
+                })
+            if players:
+                out[int(m["match_id"])] = players
+        return out
 
     async def match_inspect(self, match_id: int, attempts: int = 2, max_wait: int = 5) -> dict | None:
         """All statistik API:et har om en match, komprimerad till det hemsidans matchsida visar.

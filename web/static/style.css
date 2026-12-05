@@ -343,6 +343,18 @@ a.hero--link:hover .hero__img { box-shadow: 0 0 0 1px var(--gold), 0 0 0 3px var
   .nav a.nav__cta { padding-inline: 0.75rem; }
 }
 
+.nemesis { list-style: none; margin: 0; padding: 0; }
+.nemesis li {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.1rem 0.75rem;
+  padding: 0.55rem 0; border-top: 1px solid var(--line);
+}
+.nemesis li:first-child { border-top: 0; }
+.nemesis li > .hero { grid-row: span 2; }
+.nemesis li a:not(.hero) { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nemesis__score { font-family: var(--display); font-variant-numeric: tabular-nums; font-size: 1.05rem; }
+.nemesis__meta { grid-column: 2 / -1; font-size: 0.8rem; }
+.nemesis__sub { font-size: 0.72rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); margin: 1.25rem 0 0.25rem; }
+
 .partners { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.25rem 1.5rem; }
 .partners li {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0.1rem 0.75rem;

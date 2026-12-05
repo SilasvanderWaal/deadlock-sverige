@@ -43,6 +43,10 @@ class Members(commands.Cog):
                 log.exception("Uppdatering misslyckades för %s", row["account_id"])
             await profile_sync.sync_by_id(self.bot, guild, row["discord_id"])
             await asyncio.sleep(2)
+        try:
+            await stats.refresh_rosters(self.bot.api)  # alla spelare i nya matcher: nemesis (~1 MB kvot per match)
+        except Exception:
+            log.exception("Matchernas spelare kunde inte uppdateras")
 
     @refresh_loop.before_loop
     async def _before(self):

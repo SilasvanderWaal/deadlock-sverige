@@ -1,4 +1,4 @@
-"""Socialt: /lagkamrater och /duos. Läser bara från databasen."""
+"""Socialt: /lagkamrater, /duos och /nemesis. Läser bara från databasen."""
 from typing import Literal
 
 import discord
@@ -75,6 +75,41 @@ class Social(commands.Cog):
         embed.set_footer(text=f"Bäst och sämst kräver minst {stats.MIN_GAMES_RATE} gemensamma matcher.")
         await interaction.response.send_message(embed=embed)
 
+    @app_commands.command(name="nemesis", description="Motståndarna som äger oss, och de vi äger")
+    @app_commands.describe(medlem="Bara en medlems matcher (standard: alla)", period="Tidsperiod")
+    async def nemesis(
+        self, interaction: discord.Interaction, medlem: discord.Member | None = None, period: Period = "totalt"
+    ):
+        us = {m["account_id"] for m in stats.all_members()}
+        account_id = None
+        if medlem:
+            account_id = stats.get_account(medlem.id)
+            if not account_id:
+                await interaction.response.send_message(f"{medlem.display_name} har inte länkat något konto än.", ephemeral=True)
+                return
+        since = stats.since_ts(period)
+        result = stats.nemeses(us, since, account_id=account_id)
+        hero_result = stats.hero_nemeses(us, since, account_id=account_id)
+        who = medlem.display_name if medlem else "servern"
+        embed = discord.Embed(title=f"Nemesis: {who}, {PERIOD_TEXT[period]}", color=COLOR)
+        heroes = await self.bot.api.hero_names()
+        if hero_result["nemesis"]:
+            embed.add_field(name="Heroes som äger oss", value=hero_lines(hero_result["nemesis"], heroes, True), inline=True)
+        if hero_result["victims"]:
+            embed.add_field(name="Heroes vi äger", value=hero_lines(hero_result["victims"], heroes, False), inline=True)
+        if result["nemesis"]:
+            embed.add_field(name="Spelare som äger oss", value=nemesis_lines(result["nemesis"], heroes, True), inline=False)
+        if result["victims"]:
+            embed.add_field(name="Favoritoffer", value=nemesis_lines(result["victims"], heroes, False), inline=False)
+        if not embed.fields:
+            embed.description = "För få matcher än. Spela mer, förlora mindre, i den ordningen."
+        elif not result["nemesis"] and not result["victims"]:
+            embed.description = (f"Ingen enskild spelare har mött er {stats.NEMESIS_MIN_GAMES} gånger med ett tydligt resultat. "
+                                 "Matchmakingen är stor, och de glömmer er lika snabbt som ni glömmer förlusterna.")
+        embed.set_footer(text=f"Heroes från {stats.HERO_NEMESIS_MIN_GAMES} möten, spelare från {stats.NEMESIS_MIN_GAMES}. "
+                              f"{result['met']} olika motståndare. Slå upp någon med /spelare.")
+        await interaction.response.send_message(embed=embed)
+
     @app_commands.command(name="duos", description="Våra duos och trios: vilka borde köa ihop och vilka inte")
     @app_commands.describe(period="Tidsperiod", storlek="Duo, trio eller alla storlekar")
     async def stacks(
@@ -125,6 +160,27 @@ class Social(commands.Cog):
                 )
         embed.set_footer(text=f"Bäst och sämst kräver minst {MIN_STACK_GAMES} matcher med exakt de personerna.")
         await interaction.response.send_message(embed=embed)
+
+
+def hero_lines(rows: list[dict], heroes: dict[int, str], theirs: bool) -> str:
+    """En rad per hero: andel vunna mot oss (theirs) eller förlorade mot oss."""
+    out = []
+    for r in rows:
+        n = r["wins"] if theirs else r["losses"]
+        name = heroes.get(r["hero_id"], f"Hero #{r['hero_id']}")
+        out.append(f"**{name}** {round(100 * n / r['games'])} % ({n}/{r['games']})")
+    return "\n".join(out)
+
+
+def nemesis_lines(rows: list[dict], heroes: dict[int, str], theirs: bool) -> str:
+    """En rad per motståndare: namn, resultat från vårt håll och deras vanligaste hero mot oss."""
+    lines = []
+    for r in rows:
+        name = discord.utils.escape_markdown(r["name"] or f"Konto {r['account_id']}")
+        hero = heroes.get(r["heroes"][0]) if r["heroes"] else None
+        score = f"vann {r['wins']} av {r['games']}" if theirs else f"förlorade {r['losses']} av {r['games']}"
+        lines.append(f"**{name}** {score}" + (f", oftast som {hero}" if hero else ""))
+    return "\n".join(lines)
 
 
 async def setup(bot):

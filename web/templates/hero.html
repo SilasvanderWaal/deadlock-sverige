@@ -8,6 +8,11 @@
     <div>
       <p class="eyebrow">Hero · {{ periods[period] }}</p>
       <h1>{{ info.name }}</h1>
+      {% if against %}
+        {% set pct = (100 * against.wins / against.games)|round|int %}
+        <p class="lede">Mot oss har {{ info.name }} vunnit {{ against.wins }} av {{ against.games }} ({{ pct }} %).
+          {% if pct >= 60 %}En riktig plåga.{% elif pct <= 40 %}Gratis poäng.{% endif %}</p>
+      {% endif %}
     </div>
   </div>
   <a class="back" href="{{ url_for('heroes', period=period) }}">Alla heroes</a>

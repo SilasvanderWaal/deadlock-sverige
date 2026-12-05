@@ -50,6 +50,48 @@
     </section>
   {% endif %}
 
+  {% set nm = m.nemesis %}{% set hn = m.hero_nemesis %}
+  {% if nm.nemesis or nm.victims or hn.nemesis or hn.victims %}
+    <div class="columns columns--even">
+      {% for key, heading, note in (("nemesis", "Äger " ~ member_name(m), "Vinner oftast mot " ~ member_name(m)), ("victims", "Favoritoffer", "Förlorar oftast mot " ~ member_name(m))) %}
+        <section class="panel">
+          <header class="panel__head">
+            <h2>{{ heading }}</h2>
+            <p class="muted">{{ note }}.</p>
+          </header>
+          {% if hn[key] %}
+            <ul class="nemesis">
+              {% for r in hn[key] %}
+                {% set n = r.wins if key == "nemesis" else r.losses %}
+                <li>
+                  {{ hero_chip(r.hero_id, show_name=false) }}
+                  <a href="{{ hero_url(r.hero_id) }}">{{ hero(r.hero_id).name }}</a>
+                  <span class="nemesis__score">{{ (100 * n / r.games)|round|int }} %</span>
+                  <span class="nemesis__meta muted">{{ "vann" if key == "nemesis" else "förlorade" }} {{ n }} av {{ r.games }} möten</span>
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="muted">För få möten än (minst {{ hero_nemesis_min }} per hero).</p>
+          {% endif %}
+          {% if nm[key] %}
+            <h3 class="nemesis__sub">Spelare</h3>
+            <ul class="nemesis">
+              {% for r in nm[key] %}
+                <li>
+                  {% if r.heroes %}{{ hero_chip(r.heroes[0], show_name=false) }}{% endif %}
+                  <a href="{{ url_for('player', account_id=r.account_id) }}">{{ r.name or "Okänd spelare" }}</a>
+                  <span class="nemesis__score">{{ r.wins if key == "nemesis" else r.losses }}–{{ r.losses if key == "nemesis" else r.wins }}</span>
+                  <span class="nemesis__meta muted">{{ r.games }} möten · senast {{ r.last_met|rel_time }}</span>
+                </li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+        </section>
+      {% endfor %}
+    </div>
+  {% endif %}
+
   <div class="columns">
     <section class="panel">
       <header class="panel__head">

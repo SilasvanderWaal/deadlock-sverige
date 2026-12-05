@@ -162,6 +162,8 @@ def create_app() -> Flask:
             "mode_name": lambda m: MATCH_MODE_NAMES.get(m, "Match"),
             "member_name": lambda m: m.get("name") or "Namnlös spelare",
             "min_games": stats.MIN_GAMES_RATE,
+            "nemesis_min": stats.NEMESIS_MIN_GAMES,
+            "hero_nemesis_min": stats.HERO_NEMESIS_MIN_GAMES,
         }
 
     @app.get("/")
@@ -207,9 +209,10 @@ def create_app() -> Flask:
         if period not in PERIODS:
             period = "totalt"
         data = stats.site_hero(info["hero_id"], stats.since_ts(period))
+        against = stats.hero_nemeses(set(stats.public_member_names()), stats.since_ts(period))["all"].get(info["hero_id"])
         players = [rates(p) for p in data["players"]]
         total = rates({k: sum(p[k] for p in players) for k in ("games", "wins", "kills", "deaths", "assists")})
-        return render_template("hero.html", info=info, players=players, recent=data["recent"], total=total,
+        return render_template("hero.html", info=info, players=players, recent=data["recent"], total=total, against=against,
                                period=period, periods=PERIODS)
 
     @app.get("/medlem/<int:account_id>")
@@ -221,6 +224,9 @@ def create_app() -> Flask:
         m["week"] = rates(m["week"])
         m["heroes"] = [rates(h) for h in m["heroes"]]
         m["partners"] = [rates({**p, "kills": 0, "deaths": 0, "assists": 0}) for p in m["partners"]]
+        public = set(stats.public_member_names())
+        m["nemesis"] = stats.nemeses(public, account_id=account_id, limit=5)
+        m["hero_nemesis"] = stats.hero_nemeses(public, account_id=account_id, limit=5)
         return render_template("member.html", m=m)
 
     @app.get("/match/<int:match_id>")

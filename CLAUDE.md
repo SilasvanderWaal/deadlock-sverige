@@ -45,7 +45,7 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   Flask-hemsidan ska importera `db.py` och `stats.py` direkt, så håll dem fria från discord-importer.
 - `deadlock_api.py`: all kunskap om API:ets endpoints och fältnamn bor här och ingen annanstans.
 - `db.py`: SQLite-schema. Tabeller: `members` (discord_id ↔ account_id), `matches`, `ranks`, `hero_totals`, `profiles`, `patches`,
-  `mates` (lagkamrater per medlem, ≥ 3 matcher), `steam_names` (bara publikt visningsnamn), `heroes` och `items` (kataloger för hemsidan), `match_cache` (matchsidans data), `match_players` (spelarna i `match_cache`), `player_cache` (spelaruppslag, en timme). Nya kolumner läggs till
+  `mates` (lagkamrater per medlem, ≥ 3 matcher), `steam_names` (bara publikt visningsnamn), `heroes` och `items` (kataloger för hemsidan), `match_cache` (matchsidans data), `match_players` (spelarna i `match_cache`), `player_cache` (spelaruppslag, en timme), `match_roster` och `roster_fetched` (alla tolv spelare i medlemmarnas matcher, för nemesis). Nya kolumner läggs till
   med en migrering i `db.init()`, eftersom `CREATE TABLE IF NOT EXISTS` inte ändrar befintliga tabeller.
 - **Stackar och duos:** samma `match_id` räcker inte, medlemmar kan ha spelat mot varandra. Jämför alltid även
   `matches.team`. Duo- och stackstatistik räknas ur vår egen `matches` (komplett historik); `mate-stats` används bara
@@ -66,6 +66,12 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   `CHANGELOG_CHANNEL_ID` efter start; postade rubriker i `meta.changelog_posted`). **Varje ändring som märks för
   medlemmarna får en punkt i en ny eller dagens oposterade post**, i botens vardagliga ton; interna ändringar gör det
   inte. Ändra aldrig en redan postad rubrik (den postas då igen); lägg en ny post överst.
+- **Nemesis** (`stats.nemeses`, `stats.hero_nemeses`, gemensam regel i `stats._opponents`): ur `match_roster`, som
+  `stats.refresh_rosters` fyller i det timvisa jobbet (bulk-metadata med bara spelarinfo, `DeadlockAPI.match_rosters`,
+  ~1 MB kvot per match, 50 per anrop; backfill av 237 matcher tog 11 s 2026-12-05). Ett möte per (motståndare, match),
+  internmatcher hoppas över, medlemmar är aldrig motståndare. Spelare möts sällan (4 av 1273 två gånger), heroes hela
+  tiden, så heroes visas först. Hemsidan räknar bara offentliga medlemmar som "oss"; `site_player_allowed` godtar
+  även spelare ur `match_roster`. `/nemesis` i Discord.
 - `cogs/preview.py`: `/förhandsvisa` (moderatorer, `default_permissions(manage_guild)`, ephemeral) visar måndagens
   inlägg och kontrollerar kanaler och rollbehörighet. Får aldrig ändra något: anropa inte `rotate_roles`,
   `pay_allowance` eller `set_meta` därifrån. Kommandon med `default_permissions` visas inte i `/hjälp`, och

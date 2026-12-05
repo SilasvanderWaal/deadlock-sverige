@@ -139,6 +139,22 @@ CREATE TABLE IF NOT EXISTS player_cache (
     data       TEXT NOT NULL,        -- JSON: {name, badge, matches: [matchhistorik som räknas]}
     fetched_at INTEGER NOT NULL      -- cachas en stund så att besök inte äter API-kvot
 );
+CREATE TABLE IF NOT EXISTS match_roster (
+    match_id   INTEGER NOT NULL,     -- alla tolv spelare i medlemmarnas matcher (stats.refresh_rosters): driver
+    account_id INTEGER NOT NULL,     -- nemesis och favoritoffer. Lagkamrater och motståndare, med lag och K/D/A.
+    team       INTEGER,
+    hero_id    INTEGER,
+    kills      INTEGER NOT NULL DEFAULT 0,
+    deaths     INTEGER NOT NULL DEFAULT 0,
+    assists    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (match_id, account_id)
+);
+CREATE INDEX IF NOT EXISTS idx_roster_account ON match_roster (account_id);
+CREATE TABLE IF NOT EXISTS roster_fetched (
+    match_id   INTEGER PRIMARY KEY,  -- försökt hämta matchens spelare; found = 0 betyder att API:et inte hade den
+    found      INTEGER NOT NULL,
+    fetched_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS match_players (
     match_id   INTEGER NOT NULL,     -- alla spelare i matcher som hemsidan visat (ur match_cache): avgör vilka
     account_id INTEGER NOT NULL,     -- spelarsidor som finns, så att hemsidan inte blir en uppslagstjänst för alla

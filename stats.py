@@ -925,21 +925,33 @@ UNBEATEN_STREAK = 5   # vinster i rad under veckan för Unstoppable
 LOSS_ROLE_STREAK = 3  # förluster i rad under veckan för Tiltad
 
 
-def achievement_winners(since: int) -> dict[str, int | None]:
-    """{rollnamn: discord_id eller None} för perioden."""
-    winners: dict[str, int | None] = dict.fromkeys(ACHIEVEMENT_ROLES)
+def achievement_results(since: int) -> dict[str, dict | None]:
+    """{rollnamn: {discord_id, reason} eller None} för perioden. `reason` är en kort mening om varför."""
+    results: dict[str, dict | None] = dict.fromkeys(ACHIEVEMENT_ROLES)
     mvp = leaderboard(since, "kd", "högst", limit=1)
-    winners["Veckans MVP"] = mvp[0]["discord_id"] if mvp else None
+    if mvp:
+        r = mvp[0]
+        kd = r["total_kills"] / max(r["total_deaths"], 1)
+        results["Veckans MVP"] = {"discord_id": r["discord_id"],
+                                  "reason": f"bäst K/D, {kd:.2f} på {r['games']} matcher"}
     graves = gravediggers(since, limit=1)
-    winners["Feeder"] = graves[0]["discord_id"] if graves else None
+    if graves:
+        g = graves[0]
+        results["Feeder"] = {"discord_id": g["discord_id"],
+                             "reason": f"flest deaths per match, {g['avg_deaths']:.1f} i snitt på {g['games']} matcher"}
     runs = all_streaks(since)
     best = max(runs, key=lambda r: r["longest_win"], default=None)
     if best and best["longest_win"] >= UNBEATEN_STREAK:
-        winners["Unstoppable"] = best["discord_id"]
+        results["Unstoppable"] = {"discord_id": best["discord_id"], "reason": f"{best['longest_win']} vinster i rad"}
     worst = max(runs, key=lambda r: r["longest_loss"], default=None)
     if worst and worst["longest_loss"] >= LOSS_ROLE_STREAK:
-        winners["Tiltad"] = worst["discord_id"]
-    return winners
+        results["Tiltad"] = {"discord_id": worst["discord_id"], "reason": f"{worst['longest_loss']} förluster i rad"}
+    return results
+
+
+def achievement_winners(since: int) -> dict[str, int | None]:
+    """{rollnamn: discord_id eller None} för perioden."""
+    return {name: r["discord_id"] if r else None for name, r in achievement_results(since).items()}
 
 
 def _role_names(role: str) -> tuple[str, ...]:
@@ -1378,16 +1390,162 @@ def save_steam_names(names: dict[int, str]) -> None:
 
 
 def site_player_allowed(account_id: int) -> bool:
-    """Har spelaren varit med i en match som hemsidan visat, där en offentlig medlem spelade?"""
+    """Har spelaren varit med i en match med en offentlig medlem (sedd på hemsidan eller i match_roster)?"""
     if account_id in private_member_accounts():
         return False
     with db.connect() as c:
-        return c.execute(
-            "SELECT 1 FROM match_players mp JOIN matches m ON m.match_id = mp.match_id "
-            "JOIN members mem ON mem.account_id = m.account_id AND mem.public_stats = 1 "
-            "WHERE mp.account_id = ? LIMIT 1",
-            (account_id,),
-        ).fetchone() is not None
+        for table in ("match_players", "match_roster"):
+            if c.execute(
+                f"SELECT 1 FROM {table} mp JOIN matches m ON m.match_id = mp.match_id "
+                "JOIN members mem ON mem.account_id = m.account_id AND mem.public_stats = 1 "
+                "WHERE mp.account_id = ? LIMIT 1",
+                (account_id,),
+            ).fetchone():
+                return True
+    return False
+
+
+# --- nemesis och favoritoffer ---------------------------------------------------
+
+NEMESIS_MIN_GAMES = 2       # spelare möts sällan: 4 av 1273 motståndare hade mötts två gånger 2026-12-05
+HERO_NEMESIS_MIN_GAMES = 5  # heroes möts hela tiden: alla 44 hade minst tio möten 2026-12-05
+ROSTER_RETRY_AGE = 2 * 86400  # matcher API:et inte hade: försök igen så här länge efter matchstart
+ROSTER_RETRY_EVERY = 3600
+ROSTERS_PER_RUN = 150         # backfill i omgångar: ~150 MB kvot per körning som mest
+
+
+async def refresh_rosters(api, limit: int = ROSTERS_PER_RUN, now: int | None = None) -> int:
+    """Hämtar alla tolv spelare för medlemmarnas matcher som saknar dem, nyast först. Returnerar antal sparade.
+
+    Matcher som API:et inte har än försöks igen i ROSTER_RETRY_AGE. Steam-namn för nya spelare hämtas också,
+    så att hemsidan och /nemesis inte behöver fråga API:et.
+    """
+    from deadlock_api import ROSTER_BATCH
+
+    now = now or int(time.time())
+    with db.connect() as c:
+        ids = [r["match_id"] for r in c.execute(
+            "SELECT m.match_id, MAX(m.start_time) AS start FROM matches m "
+            "LEFT JOIN roster_fetched rf ON rf.match_id = m.match_id "
+            "WHERE rf.match_id IS NULL OR (rf.found = 0 AND m.start_time > ? AND rf.fetched_at < ?) "
+            "GROUP BY m.match_id ORDER BY start DESC LIMIT ?",
+            (now - ROSTER_RETRY_AGE, now - ROSTER_RETRY_EVERY, limit),
+        )]
+    saved, new_players = 0, set()
+    for i in range(0, len(ids), ROSTER_BATCH):
+        batch = ids[i:i + ROSTER_BATCH]
+        try:
+            rosters = await api.match_rosters(batch)
+        except Exception:
+            log.exception("Matchernas spelare kunde inte hämtas")
+            break
+        with db.connect() as c:
+            for match_id in batch:
+                players = rosters.get(match_id, [])
+                c.executemany(
+                    "INSERT OR REPLACE INTO match_roster (match_id, account_id, team, hero_id, kills, deaths, assists) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [(match_id, p["account_id"], p["team"], p["hero_id"], p["kills"], p["deaths"], p["assists"])
+                     for p in players],
+                )
+                c.execute("INSERT OR REPLACE INTO roster_fetched (match_id, found, fetched_at) VALUES (?, ?, ?)",
+                          (match_id, 1 if players else 0, now))
+                saved += bool(players)
+                new_players |= {p["account_id"] for p in players}
+    missing = [a for a in new_players if a not in steam_name_map(new_players)]
+    for i in range(0, len(missing), 500):
+        try:
+            save_steam_names(await api.steam_names(missing[i:i + 500]))
+        except Exception:
+            log.exception("Steam-namn för motståndare misslyckades")
+            break
+    return saved
+
+
+def _opponents(us: set[int], since: int = 0, account_id: int | None = None):
+    """Varje (motståndare, match) i våra matcher: [(account_id, hero_id, motståndaren vann, starttid)].
+
+    `us` = medlemmarna som räknas (hemsidan: bara offentliga). `account_id` = bara den medlemmens matcher.
+    Ett möte räknas en gång per match även om flera av oss spelade. Matcher där medlemmar spelade mot varandra
+    hoppas över, och medlemmar räknas aldrig som motståndare.
+    """
+    members = {m["account_id"] for m in all_members()}
+    mine = lambda acc: acc in us and (account_id is None or acc == account_id)  # noqa: E731
+    with db.connect() as c:
+        ours = c.execute(
+            "SELECT match_id, account_id, team, won, start_time FROM matches WHERE start_time >= ? AND team IS NOT NULL",
+            (since,),
+        ).fetchall()
+        match_ids = {r["match_id"] for r in ours if mine(r["account_id"])}
+        roster = c.execute(
+            f"SELECT match_id, account_id, team, hero_id FROM match_roster WHERE match_id IN ({','.join('?' * len(match_ids))})",
+            list(match_ids),
+        ).fetchall() if match_ids else []
+    sides: dict[int, set[int]] = {}
+    side: dict[int, tuple[int, int, int]] = {}  # match_id -> (vårt lag, vann vi, starttid)
+    for r in ours:
+        if r["match_id"] in match_ids:
+            sides.setdefault(r["match_id"], set()).add(r["team"])
+            if mine(r["account_id"]):
+                side[r["match_id"]] = (r["team"], r["won"], r["start_time"])
+    out = []
+    for p in roster:
+        if len(sides.get(p["match_id"], ())) > 1:
+            continue  # internmatch: medlemmar på båda sidor
+        team, won, start = side[p["match_id"]]
+        if p["team"] != team and p["account_id"] not in members:
+            out.append((p["account_id"], p["hero_id"], 0 if won else 1, start))
+    return out
+
+
+def _split(rows: list[dict], limit: int) -> tuple[list[dict], list[dict]]:
+    """(äger oss, favoritoffer): flest vinster respektive förluster från motståndarens håll, jämna utelämnas."""
+    for r in rows:
+        r["losses"] = r["games"] - r["wins"]
+    nemesis = sorted((r for r in rows if r["wins"] > r["losses"]),
+                     key=lambda r: (-r["wins"] / r["games"], -r["wins"]))[:limit]
+    victims = sorted((r for r in rows if r["losses"] > r["wins"]),
+                     key=lambda r: (-r["losses"] / r["games"], -r["losses"]))[:limit]
+    return nemesis, victims
+
+
+def nemeses(us: set[int], since: int = 0, account_id: int | None = None,
+            min_games: int = NEMESIS_MIN_GAMES, limit: int = 5) -> dict:
+    """Motståndare (spelare) som slagit oss oftast och som vi slagit oftast. Se _opponents för regler.
+
+    {nemesis: [...], victims: [...], met: antal olika motståndare}, rader {account_id, name, games, wins, losses,
+    last_met, heroes: [hero_id ...]}: wins/losses från motståndarens håll. Sorterat på andel, sedan antal.
+    """
+    by: dict[int, dict] = {}
+    for acc, hero_id, won, start in _opponents(us, since, account_id):
+        s = by.setdefault(acc, {"account_id": acc, "games": 0, "wins": 0, "last_met": 0, "hero_counts": {}})
+        s["games"] += 1
+        s["wins"] += won
+        s["last_met"] = max(s["last_met"], start)
+        s["hero_counts"][hero_id] = s["hero_counts"].get(hero_id, 0) + 1
+    rows = [s for s in by.values() if s["games"] >= min_games]
+    names = steam_name_map(r["account_id"] for r in rows)
+    for r in rows:
+        r["name"] = names.get(r["account_id"])
+        r["heroes"] = [h for h, _ in sorted(r.pop("hero_counts").items(), key=lambda kv: -kv[1])][:3]
+    nemesis, victims = _split(rows, limit)
+    return {"nemesis": nemesis, "victims": victims, "met": len(by)}
+
+
+def hero_nemeses(us: set[int], since: int = 0, account_id: int | None = None,
+                 min_games: int = HERO_NEMESIS_MIN_GAMES, limit: int = 5) -> dict:
+    """Motståndarnas heroes: vilka slår oss oftast och vilka vi slår. Spelare möts sällan, heroes hela tiden.
+
+    {nemesis, victims, all: {hero_id: rad}}, rader {hero_id, games, wins, losses} från motståndarens håll.
+    """
+    by: dict[int, dict] = {}
+    for _, hero_id, won, _ in _opponents(us, since, account_id):
+        s = by.setdefault(hero_id, {"hero_id": hero_id, "games": 0, "wins": 0})
+        s["games"] += 1
+        s["wins"] += won
+    rows = [s for s in by.values() if s["games"] >= min_games]
+    nemesis, victims = _split(rows, limit)
+    return {"nemesis": nemesis, "victims": victims, "all": {r["hero_id"]: r for r in rows}}
 
 
 def cached_player(account_id: int, max_age: int = PLAYER_CACHE_TTL) -> dict | None:
