@@ -379,6 +379,108 @@ def test_bets_refund_after_expiry_and_loss():
     assert stats.balance(CLEO) == stats.START_BALANCE - 100
 
 
+def test_bets_over_under_line_and_odds():
+    reset_db()
+    add_members(ALVA, BO)
+    # Få matcher: standardlinjer och 50/50
+    assert stats.bet_line(ACC[BO], "deaths", NOW) == stats.BET_MARKETS["deaths"]["default"]
+    assert stats.odds_for(ACC[BO], 1, NOW, "deaths") == round(stats.HOUSE_MARGIN / 0.5, 2)
+    for i, deaths in enumerate((2, 4, 6, 8, 9, 10)):
+        add_match(BO, 100 + i, deaths=deaths, kills=5, duration=1800 + i, start=NOW - (i + 1) * HOUR)
+    assert stats.bet_line(ACC[BO], "deaths", NOW) == 7.5  # median 7, avrundad till x.5
+    assert stats.odds_for(ACC[BO], 1, NOW, "deaths") == round(stats.HOUSE_MARGIN / 0.5, 2)  # 3 av 6 över
+    assert stats.bet_line(ACC[BO], "kills", NOW) == 5.5
+    assert stats.odds_for(ACC[BO], 1, NOW, "kills") == round(stats.HOUSE_MARGIN / 0.25, 2)  # aldrig över: golvet
+    assert stats.odds_for(ACC[BO], 0, NOW, "kills") == round(stats.HOUSE_MARGIN / 0.75, 2)  # alltid under: taket
+    assert stats.bet_line(ACC[BO], "length", NOW) == 30.5
+    assert stats.bet_line(ACC[BO], "win", NOW) is None
+    assert [m["kind"] for m in stats.bet_menu(ACC[BO], NOW)] == ["win", "deaths", "kills", "length"]
+    assert stats.bet_text("deaths", 1, 7.5) == "över 7.5 deaths"
+    assert stats.bet_text("kills", 0, 5.5) == "under 5.5 kills"
+    assert stats.bet_text("length", 0, 30.5) == "kort match (under 30.5 min)"
+    assert stats.bet_text("win", 0, None) == "förlust"
+
+
+def test_bets_self_restrictions_per_market():
+    reset_db()
+    add_members(ALVA)
+    for kind, outcome in (("deaths", 1), ("kills", 0), ("win", 0)):
+        try:
+            stats.place_bet(ALVA, ALVA, outcome, 50, now=NOW, kind=kind)
+            raise AssertionError(f"ska nekas: {kind} {outcome}")
+        except stats.BetError:
+            pass
+    for kind, outcome in (("deaths", 0), ("kills", 1), ("length", 1), ("win", 1)):
+        stats.place_bet(ALVA, ALVA, outcome, 50, now=NOW, kind=kind)
+    assert stats.balance(ALVA) == stats.START_BALANCE - 200
+
+
+def test_bets_over_under_settle_and_one_open_per_market():
+    reset_db()
+    add_members(ALVA, BO)
+    deaths = stats.place_bet(ALVA, BO, 1, 100, now=NOW, kind="deaths")
+    assert deaths["line"] == 6.5
+    stats.place_bet(ALVA, BO, 0, 100, now=NOW, kind="kills")
+    stats.place_bet(ALVA, BO, 1, 100, now=NOW, kind="length")
+    stats.place_bet(ALVA, BO, 1, 100, now=NOW)  # vinst/förlust bredvid: en öppen per marknad
+    try:
+        stats.place_bet(ALVA, BO, 0, 100, now=NOW, kind="deaths")
+        raise AssertionError("två öppna deaths-bets på samma person ska nekas")
+    except stats.BetError:
+        pass
+    add_match(BO, 7, won=0, kills=2, deaths=9, duration=25 * 60, start=NOW + 60)
+    result = {s["kind"]: s["status"] for s in stats.settle_bets(now=NOW + 3000)}
+    assert result == {"deaths": "won", "kills": "won", "length": "lost", "win": "lost"}
+    payout = round(100 * deaths["odds"]) * 2  # deaths och kills, båda 50/50 utan historik
+    assert stats.balance(ALVA) == stats.START_BALANCE - 400 + payout
+
+
+def test_bets_length_refunded_without_duration():
+    reset_db()
+    add_members(ALVA, BO)
+    stats.place_bet(ALVA, BO, 0, 100, now=NOW, kind="length")
+    add_match(BO, 8, duration=0, start=NOW + 60)
+    settled = stats.settle_bets(now=NOW + 120)
+    assert [(s["status"], s["match"]["match_id"]) for s in settled] == [("refunded", 8)]
+    assert stats.balance(ALVA) == stats.START_BALANCE
+
+
+def test_bets_migration_keeps_old_bets_as_win_bets():
+    if os.path.exists(settings.db_path):
+        os.remove(settings.db_path)
+    with db.connect() as c:  # bets som tabellen såg ut före över/under
+        c.execute("CREATE TABLE bets (id INTEGER PRIMARY KEY AUTOINCREMENT, bettor_id INTEGER NOT NULL, "
+                  "target_id INTEGER NOT NULL, outcome INTEGER NOT NULL, stake INTEGER NOT NULL, odds REAL NOT NULL, "
+                  "placed_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open', match_id INTEGER, settled_at INTEGER)")
+        c.execute(f"INSERT INTO bets (bettor_id, target_id, outcome, stake, odds, placed_at) VALUES ({ALVA}, {BO}, 1, 100, 2.0, {NOW})")
+    db.init()
+    add_members(ALVA, BO)
+    add_match(BO, 9, won=1, start=NOW + 60)
+    settled = stats.settle_bets(now=NOW + 120)
+    assert [(s["kind"], s["status"], s["payout"]) for s in settled] == [("win", "won", 200)]
+
+
+def test_bet_commands_show_lines():
+    reset_db()
+    add_members(ALVA, BO)
+    from cogs.economy import Economy
+    cog = Economy.__new__(Economy)
+    cog.bot = MagicMock()
+    member = MagicMock()
+    member.id, member.mention, member.display_name = BO, f"<@{BO}>", "Bo"
+    i = interaction(ALVA)
+    asyncio.run(Economy.bet.callback(cog, i, member, "under deaths", 100))
+    assert "under 6.5 deaths" in sent_text(i.response.send_message)
+    i = interaction(ALVA)
+    asyncio.run(Economy.odds.callback(cog, i, member))
+    fields = {f.name: f.value for f in i.response.send_message.call_args.kwargs["embed"].fields}
+    assert fields["Deaths"] == "Linje 6.5: över 1.90 · under 1.90"
+    assert fields["Matchlängd"].startswith("Linje 30.5 min")
+    i = interaction(ALVA)
+    asyncio.run(Economy.open_bets.callback(cog, i))
+    assert "under 6.5 deaths för <@1002>" in i.response.send_message.call_args.kwargs["embed"].description
+
+
 def test_info_posts_go_to_their_own_channels():
     import channels
     from cogs.economy import Economy

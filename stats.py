@@ -1,6 +1,7 @@
 """Statistiklagret. Både Discord-boten och Flask-hemsidan ska bara prata med den här modulen."""
 import json
 import logging
+import math
 import re
 import time
 
@@ -716,36 +717,111 @@ def pay_allowance() -> int:
     return len(members)
 
 
-def odds_for(target_account: int, outcome: int, now: int | None = None) -> float:
-    """Odds på att medlemmen vinner (1) eller förlorar (0) nästa match."""
+# Över/under-marknader: linjen sätts ur medlemmens egna matcher (median, avrundad till x.5 så att det aldrig blir
+# lika), och oddsen ur hur ofta medlemmen hamnat över linjen. Linjen låses när vadet läggs.
+BET_MARKETS = {
+    "deaths": {"column": "deaths", "default": 6.5},
+    "kills": {"column": "kills", "default": 6.5},
+    "length": {"column": "duration_s / 60.0", "default": 30.5},  # minuter
+}
+# Vad på sig själv som belönar att spela dåligt (kind, outcome): förlust, många deaths, få kills.
+SELF_BET_DENIED = {
+    ("win", 0): "Du kan inte betta på din egen förlust. Snyggt försök.",
+    ("deaths", 1): "Du kan inte betta på att du själv dör mycket. Feeda gratis som alla andra.",
+    ("kills", 0): "Du kan inte betta på att du själv får få kills. Snyggt försök.",
+}
+
+
+def _clamp(p: float) -> float:
+    return min(max(p, 0.25), 0.75)  # ingen ska kunna få absurda odds på en enda match
+
+
+def _market_sample(target_account: int, kind: str, now: int) -> list[float]:
+    """Värdena linjen och oddsen bygger på: senaste 30 dagarna, eller hela arkivet om det är för lite."""
+    column = BET_MARKETS[kind]["column"]
+    where = "account_id = ? AND duration_s > 0" if kind == "length" else "account_id = ?"
+    with db.connect() as c:
+        for since in (now - ODDS_WINDOW, 0):
+            values = [r[0] for r in c.execute(
+                f"SELECT {column} FROM matches WHERE {where} AND start_time >= ?", (target_account, since)
+            )]
+            if len(values) >= MIN_GAMES_RATE:
+                return values
+    return []
+
+
+def bet_line(target_account: int, kind: str, now: int | None = None) -> float | None:
+    """Över/under-linjen för en marknad, eller None för vinst/förlust."""
+    if kind == "win":
+        return None
+    values = sorted(_market_sample(target_account, kind, now or int(time.time())))
+    if not values:
+        return BET_MARKETS[kind]["default"]
+    mid = len(values) // 2
+    median = values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
+    return math.floor(median) + 0.5
+
+
+def odds_for(target_account: int, outcome: int, now: int | None = None, kind: str = "win") -> float:
+    """Odds på vinst (1) eller förlust (0), eller över (1) eller under (0) linjen för en över/under-marknad."""
     now = now or int(time.time())
-    t = totals(target_account, now - ODDS_WINDOW)
-    p_win = t["wins"] / t["games"] if t["games"] >= MIN_GAMES_RATE else 0.5
-    p = p_win if outcome else 1 - p_win
-    p = min(max(p, 0.25), 0.75)  # ingen ska kunna få absurda odds på en enda match
-    return round(HOUSE_MARGIN / p, 2)
+    if kind == "win":
+        t = totals(target_account, now - ODDS_WINDOW)
+        p_yes = t["wins"] / t["games"] if t["games"] >= MIN_GAMES_RATE else 0.5
+    else:
+        values = _market_sample(target_account, kind, now)
+        line = bet_line(target_account, kind, now)
+        p_yes = sum(v > line for v in values) / len(values) if values else 0.5
+    return round(HOUSE_MARGIN / _clamp(p_yes if outcome else 1 - p_yes), 2)
+
+
+def bet_text(kind: str, outcome: int, line: float | None) -> str:
+    """Vad vadet gäller, i löptext: "vinst", "över 6.5 deaths", "kort match (under 30.5 min)"."""
+    if kind == "win" or kind is None:
+        return "vinst" if outcome else "förlust"
+    side = "över" if outcome else "under"
+    if kind == "length":
+        return f"{'lång' if outcome else 'kort'} match ({side} {line:g} min)"
+    return f"{side} {line:g} {kind}"
+
+
+def bet_result(bet: dict, match: dict) -> bool | None:
+    """Vann vadet på matchen? None när matchen saknar värdet (matchlängd 0), då betalas insatsen tillbaka."""
+    kind = bet.get("kind") or "win"
+    if kind == "win":
+        return int(match["won"]) == bet["outcome"]
+    if kind == "length":
+        if not match["duration_s"]:
+            return None
+        value = match["duration_s"] / 60
+    else:
+        value = match[kind]
+    return (value > bet["line"]) == bool(bet["outcome"])
 
 
 class BetError(ValueError):
     """Ogiltigt vad. Meddelandet visas för användaren."""
 
 
-def place_bet(bettor_id: int, target_id: int, outcome: int, stake: int, now: int | None = None) -> dict:
+def place_bet(bettor_id: int, target_id: int, outcome: int, stake: int, now: int | None = None,
+              kind: str = "win") -> dict:
     now = now or int(time.time())
     target_account = get_account(target_id)
     if not target_account:
         raise BetError("Den personen har inte länkat något konto, så det finns inget att betta på.")
-    if bettor_id == target_id and outcome == 0:
-        raise BetError("Du kan inte betta på din egen förlust. Snyggt försök.")
+    if bettor_id == target_id and (kind, outcome) in SELF_BET_DENIED:
+        raise BetError(SELF_BET_DENIED[(kind, outcome)])
     if stake < MIN_STAKE:
         raise BetError(f"Minsta insats är {MIN_STAKE} kronor.")
-    odds = odds_for(target_account, outcome, now)
+    line = bet_line(target_account, kind, now)
+    odds = odds_for(target_account, outcome, now, kind)
     with db.connect() as c:
         c.execute("INSERT OR IGNORE INTO wallets (discord_id, balance) VALUES (?, ?)", (bettor_id, START_BALANCE))
         if c.execute(
-            "SELECT 1 FROM bets WHERE bettor_id = ? AND target_id = ? AND status = 'open'", (bettor_id, target_id)
+            "SELECT 1 FROM bets WHERE bettor_id = ? AND target_id = ? AND kind = ? AND status = 'open'",
+            (bettor_id, target_id, kind),
         ).fetchone():
-            raise BetError("Du har redan ett öppet bet på den personen. Vänta tills det är avgjort.")
+            raise BetError("Du har redan ett öppet bet av den sorten på den personen. Vänta tills det är avgjort.")
         # Villkorad debitering: saldot kan inte bli negativt ens om två vad läggs samtidigt.
         cur = c.execute(
             "UPDATE wallets SET balance = balance - ? WHERE discord_id = ? AND balance >= ?", (stake, bettor_id, stake)
@@ -754,10 +830,21 @@ def place_bet(bettor_id: int, target_id: int, outcome: int, stake: int, now: int
             have = c.execute("SELECT balance FROM wallets WHERE discord_id = ?", (bettor_id,)).fetchone()["balance"]
             raise BetError(f"Du har inte råd. Du har {have} kronor.")
         bet_id = c.execute(
-            "INSERT INTO bets (bettor_id, target_id, outcome, stake, odds, placed_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (bettor_id, target_id, outcome, stake, odds, now),
+            "INSERT INTO bets (bettor_id, target_id, outcome, stake, odds, placed_at, kind, line) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (bettor_id, target_id, outcome, stake, odds, now, kind, line),
         ).lastrowid
-    return {"id": bet_id, "odds": odds, "payout": round(stake * odds), "balance": balance(bettor_id)}
+    return {"id": bet_id, "odds": odds, "line": line, "payout": round(stake * odds), "balance": balance(bettor_id)}
+
+
+def bet_menu(target_account: int, now: int | None = None) -> list[dict]:
+    """Alla marknader för en medlem just nu: [{kind, line, yes, no}] med odds för vinst/över och förlust/under."""
+    now = now or int(time.time())
+    return [
+        {"kind": kind, "line": bet_line(target_account, kind, now),
+         "yes": odds_for(target_account, 1, now, kind), "no": odds_for(target_account, 0, now, kind)}
+        for kind in ("win", *BET_MARKETS)
+    ]
 
 
 def open_bets() -> list[dict]:
@@ -776,15 +863,15 @@ def settle_bets(now: int | None = None) -> list[dict]:
         account = get_account(bet["target_id"])
         with db.connect() as c:
             match = c.execute(
-                "SELECT match_id, won, kills, deaths, assists, hero_id FROM matches "
+                "SELECT match_id, won, kills, deaths, assists, hero_id, duration_s FROM matches "
                 "WHERE account_id = ? AND start_time >= ? ORDER BY start_time LIMIT 1",
                 (account, bet["placed_at"]),
             ).fetchone() if account else None
-            if match:
-                won = int(match["won"]) == bet["outcome"]
-                status = "won" if won else "lost"
-                payout = round(bet["stake"] * bet["odds"]) if won else 0
-            elif now - bet["placed_at"] >= BET_EXPIRY or not account:
+            result = bet_result(bet, match) if match else None
+            if result is not None:
+                status = "won" if result else "lost"
+                payout = round(bet["stake"] * bet["odds"]) if result else 0
+            elif match or now - bet["placed_at"] >= BET_EXPIRY or not account:
                 status, payout = "refunded", bet["stake"]
             else:
                 continue

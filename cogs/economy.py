@@ -49,6 +49,21 @@ def kr(n: int) -> str:
     return f"{n:,} kr".replace(",", " ")
 
 
+# /satsa: utfall -> (marknad, 1 vinst/över eller 0 förlust/under)
+OUTCOMES = {
+    "vinst": ("win", 1), "förlust": ("win", 0),
+    "över deaths": ("deaths", 1), "under deaths": ("deaths", 0),
+    "över kills": ("kills", 1), "under kills": ("kills", 0),
+    "lång match": ("length", 1), "kort match": ("length", 0),
+}
+MARKET_NAMES = {"win": "Vinst eller förlust", "deaths": "Deaths", "kills": "Kills", "length": "Matchlängd"}
+
+
+def bet_summary(b: dict) -> str:
+    """Ett öppet vad i /bets och /plånbok."""
+    return f"{kr(b['stake'])} på {stats.bet_text(b['kind'], b['outcome'], b['line'])} för <@{b['target_id']}> (odds {b['odds']:.2f})"
+
+
 class Economy(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -82,14 +97,17 @@ class Economy(commands.Cog):
         heroes = await self.bot.api.hero_names()
         lines = []
         for b in settled:
-            wanted = "vinna" if b["outcome"] else "förlora"
-            head = f"<@{b['bettor_id']}> satsade {kr(b['stake'])} på att <@{b['target_id']}> skulle {wanted}"
-            if b["status"] == "refunded":
-                lines.append(f"{head}. Ingen match inom ett dygn, så du får tillbaka pengarna.")
-                continue
+            what = stats.bet_text(b["kind"], b["outcome"], b["line"])
+            head = f"<@{b['bettor_id']}> satsade {kr(b['stake'])} på {what} för <@{b['target_id']}>"
             m = b["match"]
+            if b["status"] == "refunded":
+                why = "Matchen saknar matchlängd i datan" if m else "Ingen match inom ett dygn"
+                lines.append(f"{head}. {why}, så du får tillbaka pengarna.")
+                continue
             result = "vinst" if m["won"] else "förlust"
             stat = f"{result} som {hero_label(heroes, m['hero_id'])}, {m['kills']}/{m['deaths']}/{m['assists']}"
+            if m.get("duration_s"):
+                stat += f" på {m['duration_s'] // 60} min"
             if b["status"] == "won":
                 lines.append(f"{head}. Det blev {stat}. Du vinner **{kr(b['payout'])}**.")
             else:
@@ -205,21 +223,29 @@ class Economy(commands.Cog):
     # --- kommandon -------------------------------------------------------------------
 
     @app_commands.command(name="satsa", description="Betta kronor på någons nästa match")
-    @app_commands.describe(medlem="Vems nästa match du bettar på", utfall="Vinst eller förlust", belopp="Hur mycket du satsar")
+    @app_commands.describe(
+        medlem="Vems nästa match du bettar på",
+        utfall="Vinst, förlust eller över/under på deaths, kills eller matchlängd (se /odds för linjerna)",
+        belopp="Hur mycket du satsar",
+    )
     async def bet(
         self,
         interaction: discord.Interaction,
         medlem: discord.Member,
-        utfall: Literal["vinst", "förlust"],
+        utfall: Literal[
+            "vinst", "förlust", "över deaths", "under deaths", "över kills", "under kills", "lång match", "kort match"
+        ],
         belopp: app_commands.Range[int, stats.MIN_STAKE, 1_000_000],
     ):
+        kind, outcome = OUTCOMES[utfall]
         try:
-            bet = stats.place_bet(interaction.user.id, medlem.id, 1 if utfall == "vinst" else 0, belopp)
+            bet = stats.place_bet(interaction.user.id, medlem.id, outcome, belopp, kind=kind)
         except stats.BetError as e:
             await interaction.response.send_message(str(e), ephemeral=True)
             return
+        what = stats.bet_text(kind, outcome, bet["line"])
         await interaction.response.send_message(
-            f"Bet lagt: {interaction.user.mention} satsar {kr(belopp)} på {utfall} för {medlem.mention} "
+            f"Bet lagt: {interaction.user.mention} satsar {kr(belopp)} på {what} för {medlem.mention} "
             f"i nästa match. Odds {bet['odds']:.2f}, möjlig utbetalning {kr(bet['payout'])}. "
             f"Kvar på kontot: {kr(bet['balance'])}.\n*Matcher som redan pågår räknas inte. Spelas ingen match inom ett dygn får du tillbaka pengarna.*",
             allowed_mentions=discord.AllowedMentions.none(),
@@ -235,10 +261,7 @@ class Economy(commands.Cog):
         if mine:
             embed.add_field(
                 name="Öppna bets",
-                value="\n".join(
-                    f"{kr(b['stake'])} på {'vinst' if b['outcome'] else 'förlust'} för <@{b['target_id']}> (odds {b['odds']:.2f})"
-                    for b in mine
-                ),
+                value="\n".join(bet_summary(b) for b in mine)[:1024],
                 inline=False,
             )
         embed.add_field(
@@ -255,14 +278,37 @@ class Economy(commands.Cog):
         if not bets:
             await interaction.response.send_message("Inga öppna bets. Alla är försiktiga för en gångs skull.")
             return
-        lines = [
-            f"<@{b['bettor_id']}>: {kr(b['stake'])} på {'vinst' if b['outcome'] else 'förlust'} för <@{b['target_id']}>, "
-            f"odds {b['odds']:.2f}, lagt <t:{b['placed_at']}:R>"
-            for b in bets
-        ]
+        lines = [f"<@{b['bettor_id']}>: {bet_summary(b)}, lagt <t:{b['placed_at']}:R>" for b in bets]
         await interaction.response.send_message(
             embed=discord.Embed(title="Öppna bets", description="\n".join(lines)[:4000], color=GOLD)
         )
+
+    @app_commands.command(name="odds", description="Linjer och odds för någons nästa match")
+    @app_commands.describe(medlem="Vems odds (standard: du själv)")
+    async def odds(self, interaction: discord.Interaction, medlem: discord.Member | None = None):
+        target = medlem or interaction.user
+        account = stats.get_account(target.id)
+        if not account:
+            await interaction.response.send_message(
+                f"{target.display_name} har inte länkat något konto, så det finns inget att betta på.", ephemeral=True
+            )
+            return
+        embed = discord.Embed(
+            title=f"Odds: {target.display_name}",
+            description="Gäller nästa match som startar efter att du bettat. Linjerna bygger på senaste 30 dagarna, "
+            "så de flyttar sig när formen gör det. Linjen låses när du lägger ditt bet.",
+            color=GOLD,
+        )
+        for m in stats.bet_menu(account):
+            if m["kind"] == "win":
+                value = f"Vinst {m['yes']:.2f} · förlust {m['no']:.2f}"
+            elif m["kind"] == "length":
+                value = f"Linje {m['line']:g} min: lång match {m['yes']:.2f} · kort match {m['no']:.2f}"
+            else:
+                value = f"Linje {m['line']:g}: över {m['yes']:.2f} · under {m['no']:.2f}"
+            embed.add_field(name=MARKET_NAMES[m["kind"]], value=value, inline=False)
+        embed.set_footer(text="Betta med /satsa. På dig själv får du inte betta på förlust, över deaths eller under kills.")
+        await interaction.response.send_message(embed=embed)
 
     @app_commands.command(name="utmaningar", description="Veckans utmaningar och hur det går")
     async def challenges(self, interaction: discord.Interaction):

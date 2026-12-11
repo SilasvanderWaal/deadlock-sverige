@@ -4,6 +4,12 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
+## 2026-12-11: Fler sätt att bli pank
+
+- **/satsa** tar nu över/under på deaths, kills och matchlängd, inte bara vinst eller förlust. Linjen sätts efter personens egna matcher, så du bettar mot formen, inte mot en gissning.
+- **/odds** visar linjerna och oddsen för någons nästa match innan du slänger pengarna.
+- Du får inte betta på att du själv dör mycket eller får få kills. Feeda gratis som alla andra.
+
 ## 2026-12-05: Bäst mot och sämst mot
 
 - Varje hero-sida på hemsidan visar vilka heroes den är bäst och sämst mot, när någon här spelar den. Nu finns det siffror på varför din Haze aldrig vinner mot Seven.
