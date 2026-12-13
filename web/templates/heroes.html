@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import rate, winbar with context %}
+{% from "_macros.html" import rate, winbar, tab_label with context %}
 {% block title %}Heroes{% endblock %}
 {% macro hero_img(h, size) -%}
   {%- if h.image %}<img class="hero__img" src="{{ h.image }}" alt="" width="{{ size }}" height="{{ size }}">{% else %}<span class="hero__img hero__img--none" aria-hidden="true"></span>{% endif -%}
@@ -13,7 +13,7 @@
 
 <nav class="tabs" aria-label="Period">
   {% for key, label in periods.items() %}
-    <a href="{{ url_for('heroes', period=key) }}" {% if key == period %}aria-current="page"{% endif %}>{{ label }}</a>
+    <a href="{{ url_for('heroes', period=key) }}" {% if key == period %}aria-current="page"{% endif %}>{{ tab_label(key, label) }}</a>
   {% endfor %}
 </nav>
 

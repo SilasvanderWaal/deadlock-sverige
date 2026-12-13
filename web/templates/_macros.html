@@ -35,3 +35,10 @@
 {%- endmacro %}
 
 {% macro souls(n) -%}{{ "{:,}".format(n or 0).replace(",", " ") }}{%- endmacro %}
+
+{% macro tab_label(key, label) -%}
+  {#- Fliktext: den långa på bred skärm, den korta på telefon (SHORT_LABELS i app.py). -#}
+  {%- if key in short_label and short_label[key] != label -%}
+    <span class="tab__long">{{ label }}</span><span class="tab__short" title="{{ label }}">{{ short_label[key] }}</span>
+  {%- else %}{{ label }}{% endif -%}
+{%- endmacro %}

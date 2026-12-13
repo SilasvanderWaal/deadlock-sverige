@@ -4,6 +4,10 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
+## 2026-12-13: Flikar som får plats
+
+- Flikarna för period på startsidan och hero-sidorna heter "7 dagar", "30 dagar" och "All time" på telefonen, så att de får plats på en rad. Rankflikarna för optimal build blir "Alla", "Låg", "Mellan" och "Hög". På datorn står det som förut.
+
 ## 2026-12-13: Smalare meny på telefonen
 
 - Menyn på hemsidan tar nu två rader på telefonen i stället för tre. Ljust och mörkt läge är en liten ikon bredvid loggan, och Matcher är en vanlig länk där. Mer plats för statistiken, som du ändå inte ville se.

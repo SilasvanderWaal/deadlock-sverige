@@ -29,6 +29,9 @@ from web import build_view, match_view  # noqa: E402
 log = logging.getLogger(__name__)
 
 PERIODS = {"vecka": "Senaste veckan", "månad": "Senaste 30 dagarna", "totalt": "All time"}
+# Korta flikar på telefon, där de långa inte får plats på en rad. Rubriken ovanför visar alltid den långa.
+SHORT_LABELS = {"vecka": "7 dagar", "månad": "30 dagar", "totalt": "All time",
+                "alla": "Alla", "låg": "Låg", "mellan": "Mellan", "hög": "Hög"}
 DEFAULT_PERIOD = "månad"
 
 
@@ -159,6 +162,7 @@ def create_app() -> Flask:
             "mode_name": lambda m: MATCH_MODE_NAMES.get(m, "Match"),
             "member_name": lambda m: m.get("name") or "Namnlös spelare",
             "min_games": stats.MIN_GAMES_RATE,
+            "short_label": SHORT_LABELS,
             "nemesis_min": stats.NEMESIS_MIN_GAMES,
             "hero_nemesis_min": stats.HERO_NEMESIS_MIN_GAMES,
         }
