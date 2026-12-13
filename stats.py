@@ -1738,9 +1738,25 @@ def player_summary(data: dict, members: dict[int, object], recent: int = 10) -> 
             (together if r["team"] == them["team"] else against).append(row)
 
     def side(rows):
-        # En match med flera av oss i samma lag räknas en gång
-        per_match = {r["match_id"]: r["won"] for r in rows}
-        return {"games": len(per_match), "wins": sum(per_match.values()), "rows": rows}
+        """En match med flera av oss räknas en gång. rows: en per (match, medlem); matches: en per match, med alla
+        av oss i `us`; people: per medlem, flest möten först (vinster från den uppslagna spelarens håll)."""
+        grouped: dict[int, dict] = {}
+        people: dict[int, dict] = {}
+        for r in rows:  # rows är nyast först
+            g = grouped.setdefault(r["match_id"], {k: r[k] for k in (
+                "match_id", "start_time", "hero_id", "kills", "deaths", "assists", "won")} | {"us": []})
+            g["us"].append({"member": r["member"], "member_account": r["member_account"], "member_hero": r["member_hero"]})
+            p = people.setdefault(r["member_account"], {"member": r["member"], "member_account": r["member_account"],
+                                                        "games": 0, "wins": 0})
+            p["games"] += 1
+            p["wins"] += r["won"] or 0
+        for g in grouped.values():
+            g["us"].sort(key=lambda u: str(u["member"]))
+        return {
+            "games": len(grouped), "wins": sum(g["won"] or 0 for g in grouped.values()), "rows": rows,
+            "matches": list(grouped.values()),
+            "people": sorted(people.values(), key=lambda p: (-p["games"], p["wins"], str(p["member"]))),
+        }
 
     return {
         "account_id": data["account_id"], "name": data.get("name"), "badge": data.get("badge") or 0,

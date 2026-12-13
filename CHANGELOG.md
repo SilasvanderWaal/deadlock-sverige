@@ -4,6 +4,12 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
+## 2026-12-13: Mot oss, en match i taget
+
+- På en motståndares sida på hemsidan står varje match nu en gång, med alla ni som var med, i stället för en rad per person. Fyra av er som förlorade mot samma Haze blir en förlust, inte fyra.
+- Överst syns vem av er som mött spelaren och hur det gick, så det är tydligt vem som ska skämmas.
+- **/spelare** i Discord visar samma sak.
+
 ## 2026-12-11: Fler sätt att bli pank
 
 - **/satsa** tar nu över/under på deaths, kills och matchlängd, inte bara vinst eller förlust. Linjen sätts efter personens egna matcher, så du bettar mot formen, inte mot en gissning.

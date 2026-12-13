@@ -1433,6 +1433,10 @@ def test_player_summary_against_and_with():
     # Match 600: Alva och Bo i samma lag mot främlingen räknas som EN match; Cleo (privat) är inte med
     assert s["against"]["games"] == 1 and s["against"]["wins"] == 0
     assert sorted(r["member"] for r in s["against"]["rows"]) == ["Alva Akt", "Bo Byrå"]
+    # En rad per match med alla av oss i den, och per person: Alva och Bo har mött främlingen en gång var
+    assert [(g["match_id"], sorted(u["member"] for u in g["us"])) for g in s["against"]["matches"]] == \
+        [(600, ["Alva Akt", "Bo Byrå"])]
+    assert [(p["member"], p["games"], p["wins"]) for p in s["against"]["people"]] == [("Alva Akt", 1, 0), ("Bo Byrå", 1, 0)]
     assert s["with"]["games"] == 1 and s["with"]["wins"] == 1
     assert [m["our_match"] for m in s["recent"]] == [True, True, False]
 
@@ -1459,6 +1463,9 @@ def test_player_page_only_for_players_from_shown_matches():
         html = r.get_data(as_text=True)
         assert r.status_code == 200 and "Fiende 88001" in html
         assert "Ni har mött Fiende 88001 1 gång" in html and "Alva Akt" in html
+        mot_oss = html[html.index("<h2>Mot oss</h2>"):html.index("</section>", html.index("<h2>Mot oss</h2>"))]
+        assert mot_oss.count('class="match match--') == 1, "en rad per match, inte en per medlem"
+        assert "Alva Akt, Bo Byrå" in mot_oss and "versus-people" in mot_oss
         assert "Cleo Hemlig" not in html
         assert client.get(f"/spelare/{ACC[CLEO]}").status_code == 404, "privat medlem: ingen spelarsida"
         r = client.get(f"/spelare/{ACC[ALVA]}")
@@ -1576,6 +1583,8 @@ def test_player_command_in_discord():
     fields = {f.name: f.value for f in embed.fields}
     assert embed.title == "Fienden" and "3 (2 V / 1 F)" == fields["Matcher"]
     assert f"<@{CLEO}>" in fields["Mot oss"], "i Discord syns alla medlemmar, även de som valt privat på hemsidan"
+    match_lines = [line for line in fields["Mot oss"].splitlines() if line.startswith(("V ·", "F ·"))]
+    assert len(match_lines) == 1 and match_lines[0].count("<@") == 3, "match 600 på en rad med alla tre"
     assert fields["Med oss"] == "1 match i samma lag, 1 vinst."
 
 
