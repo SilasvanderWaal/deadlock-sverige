@@ -22,7 +22,8 @@
 | `/veckorapport` | Senaste 7 dagarna: MVP, flest matcher, feeder, rankändringar, loss streak, tragiskaste match, bästa duo |
 | `/skam [period]` | Skamväggen: längsta loss streaks, pågående streaks, och motvilligt den längsta win streaken |
 | `/patchpåverkan [patch]` | Winrate 14 dagar före och efter en patch, per person och per hero |
-| `/satsa medlem utfall belopp` | Betta kronor på någons nästa match (vinst eller förlust) |
+| `/satsa medlem utfall belopp` | Betta kronor på någons nästa match: vinst, förlust eller över/under på deaths, kills och matchlängd |
+| `/odds [medlem]` | Linjer och odds för någons nästa match |
 | `/plånbok [medlem]` | Saldo, öppna bets och vem som är rikast |
 | `/bets` | Alla öppna bets |
 | `/utmaningar` | Veckans tre utmaningar och hur det går |
@@ -104,8 +105,10 @@ av dem postas inget automatiskt, men `/veckorapport` och `/patchpåverkan` funge
 
 - **Bets:** alla börjar med 1 000 kr och får 100 kr i veckobidrag på måndagar. Ett vad avgörs av medlemmens
   *nästa* match, alltså den första som startar efter att vadet lades. Oddsen bygger på medlemmens vinstprocent
-  senaste 30 dagarna (minus 5 % förvaltningsavgift). Ingen match inom ett dygn ger återbetalning. Vad på egen förlust
-  är inte tillåtna.
+  senaste 30 dagarna (minus 5 % förvaltningsavgift). Över/under på deaths, kills och matchlängd har en linje vid
+  medlemmens median senaste 30 dagarna (avrundad till x.5), och oddsen bygger på hur ofta medlemmen hamnat över den.
+  Linjen låses när vadet läggs; `/odds` visar dem. Ett öppet vad per marknad och person. Ingen match inom ett dygn ger
+  återbetalning. På sig själv får man inte betta på förlust, över deaths eller under kills.
 - **Utmaningar:** tre per vecka (måndag–söndag), dragna ur en pool. Klarade utmaningar belönas automatiskt.
 - **Prestationsroller:** *Veckans MVP*, *Feeder* (flest deaths per match), *Unstoppable* (5 vinster i rad) och *Tiltad*
   (3 förluster i rad) roteras varje måndag 09:00. Finns rollerna kvar under sina gamla namn (*Gravgrävare*,

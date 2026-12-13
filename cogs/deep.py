@@ -82,10 +82,13 @@ def player_embed(s: dict, heroes: dict[int, str]) -> discord.Embed:
                    else " Ni har deras nummer." if a["games"] >= 3 and 3 * a["wins"] <= a["games"] else "")
         lines = [f"{a['games']} {'match' if a['games'] == 1 else 'matcher'}. {name} vann {a['wins']}, "
                  f"vi vann {a['games'] - a['wins']}.{verdict}"]
+        # Våra vinster–förluster per person, sedan en rad per match (hur många av oss som än var med)
+        lines.append(" · ".join(f"<@{v['member']}> {v['games'] - v['wins']}–{v['wins']}" for v in a["people"]))
         lines += [
-            f"{'F' if r['won'] else 'V'} · <@{r['member']}> ({hero_label(heroes, r['member_hero'])}) mot "
-            f"{hero_label(heroes, r['hero_id'])} {r['kills']}/{r['deaths']}/{r['assists']} · <t:{r['start_time']}:R>"
-            for r in a["rows"][:5]
+            f"{'F' if g['won'] else 'V'} · {hero_label(heroes, g['hero_id'])} {g['kills']}/{g['deaths']}/{g['assists']} mot "
+            + ", ".join(f"<@{u['member']}> ({hero_label(heroes, u['member_hero'])})" for u in g["us"])
+            + f" · <t:{g['start_time']}:R>"
+            for g in a["matches"][:5]
         ]
         embed.add_field(name="Mot oss", value="\n".join(lines)[:1024], inline=False)
     else:

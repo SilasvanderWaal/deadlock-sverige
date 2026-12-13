@@ -99,13 +99,15 @@ CREATE TABLE IF NOT EXISTS bets (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     bettor_id    INTEGER NOT NULL,   -- discord_id
     target_id    INTEGER NOT NULL,   -- discord_id för medlemmen vars nästa match avgör
-    outcome      INTEGER NOT NULL,   -- 1 vinst, 0 förlust
+    outcome      INTEGER NOT NULL,   -- 1 vinst/över, 0 förlust/under
     stake        INTEGER NOT NULL,
     odds         REAL NOT NULL,
     placed_at    INTEGER NOT NULL,
     status       TEXT NOT NULL DEFAULT 'open',  -- open, won, lost, refunded
     match_id     INTEGER,
-    settled_at   INTEGER
+    settled_at   INTEGER,
+    kind         TEXT NOT NULL DEFAULT 'win',   -- win, deaths, kills, length (stats.BET_MARKETS)
+    line         REAL                -- över/under-linjen när vadet lades (minuter för length), NULL för win
 );
 CREATE INDEX IF NOT EXISTS idx_bets_status ON bets (status);
 CREATE TABLE IF NOT EXISTS challenge_done (
@@ -194,6 +196,7 @@ def init() -> None:
             ("matches", "team", "INTEGER"), ("matches", "match_mode", "INTEGER"),
             ("ranks", "announced_badge", "INTEGER"), ("patches", "impact_posted", "INTEGER"),
             ("members", "display_name", "TEXT"), ("members", "visibility_set_at", "INTEGER"),  # serverns visningsnamn, sparas vid profilsynk (för hemsidan)
+            ("bets", "kind", "TEXT NOT NULL DEFAULT 'win'"), ("bets", "line", "REAL"),  # över/under-bets, 2026-12-11
         ):
             columns = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
             if column not in columns:

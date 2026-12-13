@@ -23,7 +23,7 @@
   <section class="panel">
     <header class="panel__head">
       <h2>Mot oss</h2>
-      <p class="muted">Matcher där {{ name }} spelade mot någon av oss med offentlig statistik.</p>
+      <p class="muted">Matcher där {{ name }} spelade mot någon av oss med offentlig statistik. Siffrorna är våra vinster–förluster.</p>
     </header>
     {% if a.games %}
       <p class="lede">
@@ -32,17 +32,27 @@
         {% if a.games >= 3 and a.wins * 3 >= a.games * 2 %}En riktig plåga.
         {% elif a.games >= 3 and a.wins * 3 <= a.games %}Ni har deras nummer.{% endif %}
       </p>
+      {# Per person: våra vinster–förluster mot spelaren (a.people räknar från spelarens håll) #}
+      <ul class="versus-people" aria-label="Vem av oss som mött {{ name }}">
+        {% for v in a.people %}
+          <li><a href="{{ url_for('member', account_id=v.member_account) }}">{{ v.member }}</a>
+            <span class="versus-people__score">{{ v.games - v.wins }}–{{ v.wins }}</span></li>
+        {% endfor %}
+      </ul>
       <ol class="matches">
-        {% for r in a.rows[:20] %}
-          {# Resultatet från vårt håll: deras förlust är vår vinst #}
-          <li class="match {{ 'match--loss' if r.won else 'match--win' }}">
-            <a class="match__link" href="{{ url_for('match', match_id=r.match_id) }}"><span class="sr-only">Öppna match {{ r.match_id }}</span></a>
-            <span class="match__result"><span aria-hidden="true">{{ 'F' if r.won else 'V' }}</span><span class="sr-only">{{ 'Förlust' if r.won else 'Vinst' }} för oss</span></span>
-            {{ hero_chip(r.member_hero) }}
-            <span class="muted">{{ r.member }} mot</span>
-            {{ hero_chip(r.hero_id) }}
-            <span class="match__kda">{{ r.kills }}/{{ r.deaths }}/{{ r.assists }}</span>
-            <span class="match__meta muted">{{ r.start_time|rel_time }}</span>
+        {% for g in a.matches[:20] %}
+          {# Resultatet från vårt håll: deras förlust är vår vinst. En rad per match, hur många av oss som än var med. #}
+          <li class="match {{ 'match--loss' if g.won else 'match--win' }}">
+            <a class="match__link" href="{{ url_for('match', match_id=g.match_id) }}"><span class="sr-only">Öppna match {{ g.match_id }}</span></a>
+            <span class="match__result"><span aria-hidden="true">{{ 'F' if g.won else 'V' }}</span><span class="sr-only">{{ 'Förlust' if g.won else 'Vinst' }} för oss</span></span>
+            {{ hero_chip(g.hero_id) }}
+            <span class="match__kda">{{ g.kills }}/{{ g.deaths }}/{{ g.assists }}</span>
+            <span class="match__meta muted">
+              mot <span class="versus-us">{% for u in g.us %}{{ hero_chip(u.member_hero, show_name=false, size=20) }}{% endfor %}</span>
+              {% set names = g.us|map(attribute='member')|list %}
+              {{ names[:2]|join(", ") }}{% if names|length > 2 %} +{{ names|length - 2 }}{% endif %}
+              · {{ g.start_time|rel_time }}
+            </span>
           </li>
         {% endfor %}
       </ol>

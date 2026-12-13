@@ -89,6 +89,9 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   de tidigare namnen ligger i `stats.LEGACY_ROLE_NAMES`, så en gammal Discord-roll byter namn och gamla innehavare
   i `role_holders` hittas. Ett bet avgörs av första matchen med `start_time >= placed_at`, så en pågående match
   kan inte bettas på. Saldo debiteras villkorat (`balance >= stake`) och vad avgörs med `status = 'open'` i villkoret.
+  Marknader (`bets.kind`): win och över/under på deaths, kills och length (`stats.BET_MARKETS`, ägarens val
+  2026-12-11; inga parlays). Linjen (`bets.line`) är medianen senaste 30 dagarna avrundad till x.5 och låses vid
+  vadet; `outcome` 1 = vinst/över. På sig själv nekas vad som belönar dåligt spel (`stats.SELF_BET_DENIED`).
 - `cogs/deep.py`: `/hero` (ur `matches`), `/utmärkelser` (ur tabellen `scoreboard`, som fylls av
   `stats.refresh_scoreboards` i det timvisa jobbet: `len(stats.AWARDS)` × 3 perioder anrop, ~2 MB analytics-kvot styck).
 - `cogs/help.py`: `/hjälp` och `/help` listar kommandoträdet grupperat per cog. En ny cog behöver en rubrik i
