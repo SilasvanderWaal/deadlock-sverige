@@ -4,6 +4,10 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
+## 2026-12-13: Snabbare Matchhjälpen
+
+- I Matchhjälpen trycker du nu på hero-ikoner i stället för att leta i listor. Först din hero, sedan fienderna, sist ditt lag. Tryck på en vald hero för att ta bort den. Går fortare än du hinner respawna, och det säger en del.
+
 ## 2026-12-13: Flikar som får plats
 
 - Flikarna för period på startsidan och hero-sidorna heter "7 dagar", "30 dagar" och "All time" på telefonen, så att de får plats på en rad. Rankflikarna för optimal build blir "Alla", "Låg", "Mellan" och "Hög", med ikonen för spannets lägsta rank, så att du ser att "Mellan" betyder Emissary och uppåt. På datorn står rank-namnen som förut, nu också med ikon.
