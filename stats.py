@@ -2038,17 +2038,17 @@ def match_suggestion(general_rows: list[dict], matchup_rows: list[dict] | None, 
 
 COUNTERS_PER_ENEMY = 3
 COUNTER_MIN_MATCHES = 100    # köp mot just den fienden; färre än så är brus
-COUNTER_MIN_SHARE = 0.03     # lägre spärr än optimal build: kontringar är ofta nischköp
+COUNTER_MIN_SHARE = 0.03     # lägre spärr än optimal build: counters är ofta nischköp
 COUNTER_MIN_LIFT = 0.01      # minst en procentenhet bättre än itemets vanliga winrate
 
 
 def counter_items(general_rows: list[dict], matchup_rows: list[dict] | None, enemy_ids: list[int],
                   items: dict[int, dict], limit: int = COUNTERS_PER_ENEMY) -> list[dict]:
-    """Kontringar: per fiende de items vars winrate stiger mest mot just den heroen jämfört med itemets vanliga winrate.
+    """Counters: per fiende de items vars winrate stiger mest mot just den heroen jämfört med itemets vanliga winrate.
 
     Itemet jämförs med sig självt, så att dyra items (som köps av lag som redan vinner) inte ser bra ut av den
     anledningen. Små urval dras mot itemets vanliga winrate (OPTIMAL_PRIOR). Inga nya anrop: samma rader som buildet.
-    [{hero_id, items: [{item_id, lift, winrate, base, matches}]}] i fiendernas ordning, fiender utan kontringar utelämnas.
+    [{hero_id, items: [{item_id, lift, winrate, base, matches}]}] i fiendernas ordning, fiender utan counters utelämnas.
     """
     base = {r["item_id"]: r["wins"] / r["matches"] for r in general_rows if r["matches"] >= OPTIMAL_MIN_MATCHES}
     out = []

@@ -4,9 +4,9 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
-## 2026-12-13: Kontringar
+## 2026-12-13: Counters
 
-- Matchhjälpen har fått en ruta med kontringar: för varje fiende visas upp till tre items som vinner mer mot just den heroen än de brukar göra, till exempel "+6 pp". Statistik, inte facit, men bättre än att köpa samma build som du tappade med förra matchen.
+- Matchhjälpen har fått en ruta med counters: för varje fiende visas upp till tre items som vinner mer mot just den heroen än de brukar göra, till exempel "+6 pp". Statistik, inte facit, men bättre än att köpa samma build som du tappade med förra matchen.
 - Startsidan visar nu all time från början, samma siffror som på medlemssidan. 7 och 30 dagar finns kvar i flikarna. Det var aldrig siffrorna som var fel, bara perioden, men det tröstar inte den som trodde sig ha fler vinster.
 
 ## 2026-12-13: Snabbare Matchhjälpen
