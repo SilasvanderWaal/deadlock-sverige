@@ -366,6 +366,53 @@ def create_app() -> Flask:
         return render_template("optimal.html", info=info, b=v, result=result, problem=problem, bracket=bracket,
                                brackets=stats.RANK_BRACKETS, prior=stats.OPTIMAL_PRIOR)
 
+    @app.get("/matchhjalp")
+    def match_helper():
+        """Under matchen: välj din hero, ditt lag och fienderna, få ett build mot just dem. Allt ligger i länken."""
+        heroes, catalog = catalogs()
+        by_slug = {hero_slug(h["name"]): h["hero_id"] for h in heroes.values()}
+        pick = lambda values, limit: [by_slug[v] for v in values if v in by_slug][:limit]  # noqa: E731
+        me = by_slug.get(request.args.get("du", ""))
+        team = [h for h in pick(request.args.getlist("lag"), stats.TEAM_SIZE - 1) if h != me]
+        enemies = pick(request.args.getlist("fiende"), stats.TEAM_SIZE)
+        bracket = request.args.get("rank", "alla")
+        if bracket not in stats.RANK_BRACKETS:
+            bracket = "alla"
+        result, problem, v, typical = None, None, None, {}
+        if me:
+            async def work(api):
+                general = stats.cached_item_stats(me, bracket) or await stats.fetch_item_stats(api, me, bracket)
+                matchup = await stats.matchup_item_stats(api, me, bracket) if enemies else None
+                common = await stats.typical_item_stats(api, bracket) if team or enemies else []
+                return general, matchup, common
+            try:
+                general, matchup, common = run_api(work)
+            except Exception:
+                log.exception("Matchhjälpen misslyckades för %s", me)
+                problem = "error"
+            else:
+                result = stats.match_suggestion(general, matchup, enemies, catalog)
+                typical = {h: [{**catalog[t["item_id"]], **t} for t in stats.typical_items(common, h, catalog)]
+                           for h in {*team, *enemies}}
+                if any(result["build"]["phases"].values()):
+                    phases = result["build"]["phases"]
+                    label = stats.RANK_BRACKETS[bracket][0]
+                    name = f"{heroes[me]['name']} mot " + ", ".join(heroes[e]["name"] for e in enemies) if result["against"] \
+                        else f"Optimal {heroes[me]['name']}"
+                    extra = {s["item_id"]: {**s, "new": s["item_id"] in result["new"]} for p in phases.values() for s in p}
+                    v = build_view.view({"hero_id": me, "name": name[:60],
+                                         "phases": {k: [s["item_id"] for s in p] for k, p in phases.items()}},
+                                        heroes, catalog, f"Matchhjälpen på Deadlock Sverige, {label}.", extra)
+                else:
+                    problem = "empty"
+        return render_template(
+            "match_helper.html", heroes=sorted(({**h, "slug": hero_slug(h["name"])} for h in heroes.values()),
+                                               key=lambda h: h["name"]),
+            slugs={h: hero_slug(heroes[h]["name"]) for h in heroes}, me=me, team=team, enemies=enemies,
+            bracket=bracket, brackets=stats.RANK_BRACKETS, b=v, result=result, problem=problem, typical=typical,
+            team_size=stats.TEAM_SIZE,
+        )
+
     @app.errorhandler(404)
     def not_found(_):
         return render_template("404.html"), 404

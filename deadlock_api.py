@@ -557,12 +557,17 @@ class DeadlockAPI:
             if "id" in i and i.get("shopable", True)
         ]
 
-    async def item_stats(self, hero_id: int, min_badge: int | None = None, max_badge: int | None = None) -> list[dict]:
-        """Global itemstatistik för en hero: [{item_id, wins, losses, matches, avg_buy_time_s}].
+    async def item_stats(self, hero_id: int | None, min_badge: int | None = None, max_badge: int | None = None,
+                         bucket: str | None = None) -> list[dict]:
+        """Global itemstatistik: [{item_id, wins, losses, matches, avg_buy_time_s}] (+ bucket om `bucket` anges).
 
         Badge-gränserna filtrerar på matchens snittrank (båda lagen), samma kodning som `badge` (tier·10 + division).
+        bucket "enemy_hero" (kräver hero_id): en rad per item och hero i motståndarlaget, så att varje köp räknas en
+        gång per fiende. bucket "hero" utan hero_id: en rad per item och köpande hero.
         """
-        params = {"hero_id": hero_id}
+        params = {"hero_id": hero_id} if hero_id else {}
+        if bucket:
+            params["bucket"] = bucket
         if min_badge:
             params["min_average_badge"] = min_badge
         if max_badge:
@@ -572,6 +577,7 @@ class DeadlockAPI:
             {
                 "item_id": int(r["item_id"]), "wins": int(r.get("wins") or 0), "losses": int(r.get("losses") or 0),
                 "matches": int(r.get("matches") or 0), "avg_buy_time_s": float(r.get("avg_buy_time_s") or 0),
+                **({"bucket": int(r.get("bucket") or 0)} if bucket else {}),
             }
             for r in data or []
             if "item_id" in r

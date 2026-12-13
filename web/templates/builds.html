@@ -32,6 +32,13 @@
 </div>
 
 <section class="panel">
+  <header class="panel__head"><h2>Under matchen</h2></header>
+  <p>Fyll i din hero och fienderna i <a href="{{ url_for('match_helper') }}">Matchhjälpen</a>, så får du ett build
+    som vinner mot just dem. Funkar på telefonen medan du väntar på respawn.</p>
+  <p><a class="button-link" href="{{ url_for('match_helper') }}">Öppna Matchhjälpen</a></p>
+</section>
+
+<section class="panel">
   <header class="panel__head">
     <h2>Sparade builds{% if chosen %}: {{ chosen.name }}{% endif %}</h2>
     <form class="inline-form" action="{{ url_for('builds') }}" method="get">

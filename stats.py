@@ -1950,3 +1950,87 @@ def site_build(build_id: int) -> dict | None:
     with db.connect() as c:
         row = c.execute("SELECT * FROM builds WHERE id = ?", (build_id,)).fetchone()
     return _site_build(_build_row(row), _public_authors()) if row else None
+
+
+# --- matchhjälpen: build mot just de här fienderna, och vad varje hero brukar köpa ------------------------------
+
+TEAM_SIZE = 6
+TYPICAL_ITEMS = 5
+
+
+def _cached_analytics(key: str, now: int | None = None) -> list[dict] | None:
+    now = now or int(time.time())
+    with db.connect() as c:
+        row = c.execute("SELECT data FROM analytics_cache WHERE key = ? AND fetched_at > ?",
+                        (key, now - ITEM_STATS_MAX_AGE)).fetchone()
+    return json.loads(row["data"]) if row else None
+
+
+def _store_analytics(key: str, rows: list[dict], now: int | None = None) -> list[dict]:
+    with db.connect() as c:
+        c.execute("INSERT INTO analytics_cache (key, data, fetched_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET "
+                  "data = excluded.data, fetched_at = excluded.fetched_at", (key, json.dumps(rows), now or int(time.time())))
+    return rows
+
+
+async def matchup_item_stats(api, hero_id: int, bracket: str, now: int | None = None) -> list[dict]:
+    """Itemstatistik för heroen per fiendehero (bucket = fiendens hero_id). Ett anrop per hero och rankspann och dygn."""
+    key = f"matchup:{hero_id}:{bracket}"
+    cached = _cached_analytics(key, now)
+    if cached is not None:
+        return cached
+    _, low, high = RANK_BRACKETS[bracket]
+    return _store_analytics(key, await api.item_stats(hero_id, low, high, bucket="enemy_hero"), now)
+
+
+async def typical_item_stats(api, bracket: str, now: int | None = None) -> list[dict]:
+    """Itemstatistik per köpande hero (bucket = hero_id), för alla heroes i ett anrop per rankspann och dygn."""
+    key = f"typical:{bracket}"
+    cached = _cached_analytics(key, now)
+    if cached is not None:
+        return cached
+    _, low, high = RANK_BRACKETS[bracket]
+    return _store_analytics(key, await api.item_stats(None, low, high, bucket="hero"), now)
+
+
+def lineup_rows(matchup_rows: list[dict], enemy_ids: list[int]) -> list[dict]:
+    """Slår ihop raderna mot de valda fienderna till en rad per item (samma form som item_stats utan bucket).
+
+    Ett köp räknas en gång per fiende i laget, så fler fiender väger tyngre: det är meningen, buildet ska mot hela laget.
+    """
+    wanted = set(enemy_ids)
+    out: dict[int, dict] = {}
+    for r in matchup_rows:
+        if r.get("bucket") not in wanted:
+            continue
+        o = out.setdefault(r["item_id"], {"item_id": r["item_id"], "wins": 0, "losses": 0, "matches": 0, "_t": 0.0})
+        o["wins"] += r["wins"]
+        o["losses"] += r["losses"]
+        o["matches"] += r["matches"]
+        o["_t"] += r["avg_buy_time_s"] * r["matches"]
+    return [{k: v for k, v in o.items() if k != "_t"} | {"avg_buy_time_s": o["_t"] / o["matches"] if o["matches"] else 0}
+            for o in out.values()]
+
+
+def typical_items(rows: list[dict], hero_id: int, items: dict[int, dict], limit: int = TYPICAL_ITEMS) -> list[dict]:
+    """Vad heroen brukar köpa: de mest köpta items från tier 3 och uppåt (det som formar buildet), annars alla."""
+    mine = [r for r in rows if r.get("bucket") == hero_id and r["item_id"] in items and r["matches"] > 0]
+    core = [r for r in mine if (items[r["item_id"]].get("tier") or 0) >= 3] or mine
+    return [{"item_id": r["item_id"], "matches": r["matches"], "winrate": r["wins"] / r["matches"]}
+            for r in sorted(core, key=lambda r: -r["matches"])[:limit]]
+
+
+def match_suggestion(general_rows: list[dict], matchup_rows: list[dict] | None, enemy_ids: list[int],
+                     items: dict[int, dict]) -> dict:
+    """Build för matchen: optimal build räknat på matcher mot de valda fienderna, med det allmänna som jämförelse.
+
+    {build, general, new: {item_id} som bara finns i matchens build, against: bool (räknat mot fienderna)}
+    """
+    general = optimal_build(general_rows, items)
+    rows = lineup_rows(matchup_rows or [], enemy_ids) if enemy_ids else []
+    build = optimal_build(rows, items) if rows else None
+    if build is None or not any(build["phases"].values()):
+        return {"build": general, "general": general, "new": set(), "against": False}
+    before = {s["item_id"] for p in general["phases"].values() for s in p}
+    now = {s["item_id"] for p in build["phases"].values() for s in p}
+    return {"build": build, "general": general, "new": now - before, "against": True}

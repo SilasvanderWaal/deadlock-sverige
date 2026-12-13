@@ -143,6 +143,11 @@ CREATE TABLE IF NOT EXISTS item_stats_cache (
     fetched_at INTEGER NOT NULL,
     PRIMARY KEY (hero_id, bracket)
 );
+CREATE TABLE IF NOT EXISTS analytics_cache (
+    key        TEXT PRIMARY KEY,     -- matchhjälpen: "matchup:<hero>:<rankspann>" och "typical:<rankspann>"
+    data       TEXT NOT NULL,        -- JSON: DeadlockAPI.item_stats med bucket
+    fetched_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS builds (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     discord_id INTEGER NOT NULL,     -- vem som sparade den (/build spara), den enda som kan ta bort den

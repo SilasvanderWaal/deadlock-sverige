@@ -1600,6 +1600,71 @@ def test_build_pages():
         restore()
 
 
+def mstat(item_id, enemy, wins, matches, buy):
+    return {**stat(item_id, wins, matches, buy), "bucket": enemy}
+
+
+def test_match_suggestion_against_lineup():
+    items = {i: {"item_id": i, "tier": 1, "name": str(i)} for i in (1, 2, 3)}
+    general = [stat(1, 550, 1000, 100), stat(2, 500, 1000, 110), stat(3, 450, 1000, 120)]
+    matchup = [  # mot fiende 20 och 21 vänder det: item 3 vinner, item 1 förlorar
+        mstat(1, 20, 400, 1000, 100), mstat(3, 20, 650, 1000, 200),
+        mstat(1, 21, 450, 1000, 120), mstat(3, 21, 600, 1000, 100), mstat(2, 21, 500, 1000, 110),
+        mstat(1, 99, 900, 1000, 100),   # fiende som inte är med i matchen
+    ]
+    rows = {r["item_id"]: r for r in stats.lineup_rows(matchup, [20, 21])}
+    assert rows[1]["matches"] == 2000 and rows[1]["wins"] == 850 and rows[1]["avg_buy_time_s"] == 110
+    assert rows[3]["avg_buy_time_s"] == 150 and rows[2]["matches"] == 1000
+    old = stats.OPTIMAL_SIZES["early"]
+    stats.OPTIMAL_SIZES["early"] = 1
+    try:
+        s = stats.match_suggestion(general, matchup, [20, 21], items)
+        assert s["against"] and [x["item_id"] for x in s["build"]["phases"]["early"]] == [3] and s["new"] == {3}
+        assert [x["item_id"] for x in s["general"]["phases"]["early"]] == [1]
+        fallback = stats.match_suggestion(general, matchup, [77], items)  # ingen data mot fienden
+        assert not fallback["against"] and fallback["build"] == fallback["general"]
+        assert not stats.match_suggestion(general, None, [], items)["against"]
+    finally:
+        stats.OPTIMAL_SIZES["early"] = old
+
+
+def test_typical_items_prefers_core_items():
+    items = {1: {"tier": 1}, 3: {"tier": 3}, 4: {"tier": 4}, 5: {"tier": 4}}
+    rows = [mstat(1, 7, 900, 9000, 100), mstat(3, 7, 50, 100, 900), mstat(4, 7, 300, 500, 1500),
+            mstat(5, 8, 500, 900, 1500), mstat(42, 7, 9, 10, 1)]
+    assert [t["item_id"] for t in stats.typical_items(rows, 7, items)] == [4, 3], "tier 3+ före billiga items"
+    assert [t["item_id"] for t in stats.typical_items(rows, 9, items)] == []
+
+
+def test_match_helper_page():
+    setup_site()
+    with db.connect() as c:
+        c.execute("INSERT INTO heroes (hero_id, name) VALUES (2, 'Seven'), (3, 'Mo & Krill')")
+    add_items((900, "Kula", 1, "weapon", 500), (901, "Sköld", 1, "vitality", 500), (902, "Glas", 4, "spirit", 6200))
+    def item_stats(params):
+        if params.get("bucket") == "enemy_hero":
+            assert params["hero_id"] == 1
+            return [mstat(901, 2, 700, 1000, 100), mstat(900, 2, 400, 1000, 100), mstat(902, 2, 500, 1000, 1500)]
+        if params.get("bucket") == "hero":
+            assert "hero_id" not in params
+            return [mstat(902, 2, 500, 1000, 1500), mstat(900, 3, 500, 1000, 100)]
+        return [stat(900, 600, 1000, 100), stat(901, 450, 1000, 120), stat(902, 500, 1000, 1500)]
+    client, calls, restore = match_site({deadlock_api.ITEM_STATS_PATH: item_stats})
+    try:
+        assert client.get("/matchhjalp").status_code == 200 and calls == [], "tom sida kostar inget"
+        url = "/matchhjalp?du=haze&fiende=seven&fiende=&fiende=okand&lag=mo-krill&lag=haze"
+        html = client.get(url).get_data(as_text=True)
+        assert "Haze mot 1 fiende" in html and "Mot laget" in html and "Kopiera build" in html
+        assert "Fienderna brukar köpa" in html and "Ditt lag brukar köpa" in html
+        assert len(calls) == 3
+        client.get(url)
+        assert len(calls) == 3, "allt cachat ett dygn"
+        plain = client.get("/matchhjalp?du=haze").get_data(as_text=True)
+        assert "Inga fiender valda" in plain and len(calls) == 3
+    finally:
+        restore()
+
+
 def test_build_commands():
     setup_site()
     add_items((900, "Kula", 1, "weapon", 500))
