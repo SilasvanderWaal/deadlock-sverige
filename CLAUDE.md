@@ -45,7 +45,7 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   Flask-hemsidan ska importera `db.py` och `stats.py` direkt, så håll dem fria från discord-importer.
 - `deadlock_api.py`: all kunskap om API:ets endpoints och fältnamn bor här och ingen annanstans.
 - `db.py`: SQLite-schema. Tabeller: `members` (discord_id ↔ account_id), `matches`, `ranks`, `hero_totals`, `profiles`, `patches`,
-  `mates` (lagkamrater per medlem, ≥ 3 matcher), `steam_names` (bara publikt visningsnamn), `heroes` och `items` (kataloger för hemsidan), `match_cache` (matchsidans data), `match_players` (spelarna i `match_cache`), `player_cache` (spelaruppslag, en timme), `match_roster` och `roster_fetched` (alla tolv spelare i medlemmarnas matcher, för nemesis). Nya kolumner läggs till
+  `mates` (lagkamrater per medlem, ≥ 3 matcher), `steam_names` (bara publikt visningsnamn), `heroes` och `items` (kataloger för hemsidan), `builds` (sparade builds), `item_stats_cache` (optimal build), `match_cache` (matchsidans data), `match_players` (spelarna i `match_cache`), `player_cache` (spelaruppslag, en timme), `match_roster` och `roster_fetched` (alla tolv spelare i medlemmarnas matcher, för nemesis). Nya kolumner läggs till
   med en migrering i `db.init()`, eftersom `CREATE TABLE IF NOT EXISTS` inte ändrar befintliga tabeller.
 - **Stackar och duos:** samma `match_id` räcker inte, medlemmar kan ha spelat mot varandra. Jämför alltid även
   `matches.team`. Duo- och stackstatistik räknas ur vår egen `matches` (komplett historik); `mate-stats` används bara
@@ -92,6 +92,18 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   Marknader (`bets.kind`): win och över/under på deaths, kills och length (`stats.BET_MARKETS`, ägarens val
   2026-12-11; inga parlays). Linjen (`bets.line`) är medianen senaste 30 dagarna avrundad till x.5 och låses vid
   vadet; `outcome` 1 = vinst/över. På sig själv nekas vad som belönar dåligt spel (`stats.SELF_BET_DENIED`).
+- **Builds och items (2026-12-13):** hemsidan har `/items` (katalogen), `/builds` (sparade och val av optimal build),
+  `/builds/ny` (byggaren, all logik i webbläsaren, buildet ligger i länken), `/build?hero=&e=&m=&l=&namn=` (granska
+  en länk), `/build/<id>` (sparat) och `/builds/optimal/<hero>?rank=` (`web/build_view.py` gör vyn, koden till spelet
+  med `web/build_code.py`). **Hemsidan sparar inget** (ägarens beslut: ingen inloggning); medlemmar sparar med
+  `/build-spara länk` i Discord (`cogs/builds.py`, tabellen `builds`, max `MAX_BUILDS_PER_MEMBER`, bara ägaren tar
+  bort). Hemsidan visar upphovspersonens namn bara för offentliga medlemmar (`stats.site_builds`). Optimal build
+  (`stats.optimal_build`): global `/v1/analytics/item-stats` per hero och rankspann (`RANK_BRACKETS`), ett anrop per
+  par och dygn (`item_stats_cache`, hämtas vid sidvisning). Winrate jämförs **inom samma tier** (dyra items köps av
+  lag som redan vinner), små urval dras mot snittet (`OPTIMAL_PRIOR`), nischköp räknas inte, fasen kommer från
+  snittköptiden. Endpointens parametrar och fält är lästa ur API:ets källkod, **inte provkörda** (API:et var
+  blockerat från utvecklingsmiljön 2026-12-13): kör `scripts/probe.py` eller öppna en optimal-sida efter driftsättning.
+  `SITE_URL` (valfri) ger länkar i `/builds`.
 - `cogs/deep.py`: `/hero` (ur `matches`), `/utmärkelser` (ur tabellen `scoreboard`, som fylls av
   `stats.refresh_scoreboards` i det timvisa jobbet: `len(stats.AWARDS)` × 3 perioder anrop, ~2 MB analytics-kvot styck).
 - `cogs/help.py`: `/hjälp` och `/help` listar kommandoträdet grupperat per cog. En ny cog behöver en rubrik i

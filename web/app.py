@@ -13,7 +13,6 @@ Drift:      gunicorn -b 0.0.0.0:8000 web.app:app   (se docker-compose.yml)
 """
 import asyncio
 import logging
-import re
 import sys
 import time
 from pathlib import Path
@@ -25,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import db  # noqa: E402
 import stats  # noqa: E402
 from deadlock_api import MATCH_MODE_NAMES, DeadlockAPI, rank_image_url  # noqa: E402
-from web import match_view  # noqa: E402
+from web import build_view, match_view  # noqa: E402
 
 log = logging.getLogger(__name__)
 
@@ -49,9 +48,7 @@ def rel_time(ts: int | None, now: int | None = None) -> str:
 MATCHES_PER_PAGE = 25
 
 
-def hero_slug(name: str) -> str:
-    """"Mo & Krill" -> "mo-krill": heroes adresseras med namn på hemsidan, inte med API:ets ID."""
-    return re.sub(r"[^0-9a-zåäö]+", "-", name.lower()).strip("-")
+hero_slug = stats.hero_slug  # "Mo & Krill" -> "mo-krill": heroes adresseras med namn, inte med API:ets ID
 
 
 def match_row(g: dict) -> dict:
@@ -263,6 +260,111 @@ def create_app() -> Flask:
         p["total"] = rates(p["total"])
         p["heroes"] = [rates(h) for h in p["heroes"]]
         return render_template("player.html", p=p, account_id=account_id)
+
+    # --- items och builds -----------------------------------------------------------
+
+    def catalogs() -> tuple[dict, dict]:
+        """(heroes, items). Item-katalogen hämtas om boten inte hunnit (samma som matchsidan)."""
+        items = stats.item_catalog()
+        if not items:
+            try:
+                run_api(lambda api: stats.refresh_items(api, force=True))
+            except Exception:
+                log.exception("Item-katalogen misslyckades")
+            items = stats.item_catalog()
+        return stats.hero_catalog(), items
+
+    def hero_by_slug(slug: str, heroes: dict) -> dict | None:
+        return next((h for h in heroes.values() if hero_slug(h["name"]) == slug), None)
+
+    @app.get("/items")
+    def items():
+        _, catalog = catalogs()
+        return render_template("items.html", groups=build_view.catalog(catalog), count=len(catalog))
+
+    @app.get("/builds")
+    def builds():
+        heroes = stats.hero_catalog()
+        chosen = hero_by_slug(request.args.get("hero", ""), heroes)
+        saved = stats.site_builds(chosen["hero_id"] if chosen else None)
+        for b in saved:
+            b["count"] = sum(len(ids) for ids in b["phases"].values())
+        return render_template("builds.html", saved=saved, chosen=chosen,
+                               heroes=sorted(({**h, "slug": hero_slug(h["name"])} for h in heroes.values()),
+                                             key=lambda h: h["name"]))
+
+    @app.get("/builds/optimal")
+    def optimal_pick():
+        """Formuläret på /builds skickar heroens namn; sidan har heroen i adressen."""
+        info = hero_by_slug(hero_slug(request.args.get("hero", "")), stats.hero_catalog())
+        return redirect(url_for("optimal", slug=hero_slug(info["name"])) if info else url_for("builds"))
+
+    @app.get("/builds/ny")
+    def builder():
+        heroes, catalog = catalogs()
+        start = None
+        if request.args:
+            try:
+                start = stats.parse_build(request.args, heroes, catalog)
+            except stats.BuildError:
+                start = None
+        chosen = hero_by_slug(request.args.get("hero", ""), heroes)
+        return render_template(
+            "builder.html", groups=build_view.catalog(catalog), start=start,
+            hero_id=start["hero_id"] if start else (chosen["hero_id"] if chosen else None),
+            heroes=sorted(heroes.values(), key=lambda h: h["name"]),
+            slugs={h["hero_id"]: hero_slug(h["name"]) for h in heroes.values()},
+        )
+
+    @app.get("/build")
+    def build_link():
+        heroes, catalog = catalogs()
+        try:
+            build = stats.parse_build(request.args, heroes, catalog)
+        except stats.BuildError as e:
+            return render_template("build.html", b=None, problem=str(e)), 400
+        v = build_view.view(build, heroes, catalog, "Gjort i byggaren på Deadlock Sverige")
+        return render_template("build.html", b=v, saved=None, share=request.url)
+
+    @app.get("/build/<int:build_id>")
+    def build_saved(build_id: int):
+        saved = stats.site_build(build_id)
+        if saved is None:
+            abort(404)
+        heroes, catalog = catalogs()
+        v = build_view.view(saved, heroes, catalog, "Sparat på Deadlock Sverige")
+        return render_template("build.html", b=v, saved=saved, share=None)
+
+    @app.get("/builds/optimal/<slug>")
+    def optimal(slug: str):
+        heroes, catalog = catalogs()
+        info = hero_by_slug(slug, heroes)
+        if info is None:
+            abort(404)
+        bracket = request.args.get("rank", "alla")
+        if bracket not in stats.RANK_BRACKETS:
+            bracket = "alla"
+        hero_id, problem, v, result = info["hero_id"], None, None, None
+        rows = stats.cached_item_stats(hero_id, bracket)
+        if rows is None:
+            try:
+                rows = run_api(lambda api: stats.fetch_item_stats(api, hero_id, bracket))
+            except Exception:
+                log.exception("Itemstatistik misslyckades för %s", hero_id)
+                problem = "error"
+        if rows is not None:
+            result = stats.optimal_build(rows, catalog)
+            if any(result["phases"].values()):
+                label = stats.RANK_BRACKETS[bracket][0]
+                build = {"hero_id": hero_id, "name": f"Optimal {info['name']} ({label})",
+                         "phases": {k: [s["item_id"] for s in rows_] for k, rows_ in result["phases"].items()}}
+                extra = {s["item_id"]: s for rows_ in result["phases"].values() for s in rows_}
+                v = build_view.view(build, heroes, catalog, f"Items som vinner mest i sin tier, {label}, senaste "
+                                    "30 dagarna (Deadlock API). Gjort på Deadlock Sverige.", extra)
+            else:
+                problem = "empty"
+        return render_template("optimal.html", info=info, b=v, result=result, problem=problem, bracket=bracket,
+                               brackets=stats.RANK_BRACKETS, prior=stats.OPTIMAL_PRIOR)
 
     @app.errorhandler(404)
     def not_found(_):

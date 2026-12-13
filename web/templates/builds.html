@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "_macros.html" import hero_chip with context %}
+{% block title %}Builds{% endblock %}
+{% block content %}
+<section class="intro">
+  <p class="eyebrow">Builds</p>
+  <h1>Köp rätt saker, för en gångs skull</h1>
+  <p class="lede">Gör ett eget build, låt statistiken välja åt dig, eller sno ett som någon här redan gjort.</p>
+</section>
+
+<div class="columns columns--even">
+  <section class="panel">
+    <header class="panel__head"><h2>Gör ett eget</h2></header>
+    <p>Välj hero och items i byggaren. Länken du får fungerar direkt i spelet via <em>Kopiera build</em>, och
+      kan sparas här med <code>/build-spara</code> i Discord.</p>
+    <p><a class="button-link" href="{{ url_for('builder') }}">Öppna byggaren</a>
+       <a class="muted" href="{{ url_for('items') }}">Alla items</a></p>
+  </section>
+
+  <section class="panel">
+    <header class="panel__head"><h2>Optimal build</h2></header>
+    <p>Items som vinner mest för heroen, jämfört med andra items i samma tier, ur alla matcher i Deadlock API
+      senaste 30 dagarna.</p>
+    <form class="inline-form" action="{{ url_for('optimal_pick') }}" method="get">
+      <label class="sr-only" for="optimal-hero">Hero</label>
+      <select id="optimal-hero" name="hero" required>
+        {% for h in heroes %}<option value="{{ h.name }}" {% if chosen and chosen.hero_id == h.hero_id %}selected{% endif %}>{{ h.name }}</option>{% endfor %}
+      </select>
+      <button class="button-link" type="submit">Visa</button>
+    </form>
+  </section>
+</div>
+
+<section class="panel">
+  <header class="panel__head">
+    <h2>Sparade builds{% if chosen %}: {{ chosen.name }}{% endif %}</h2>
+    <form class="inline-form" action="{{ url_for('builds') }}" method="get">
+      <label class="sr-only" for="saved-hero">Visa bara hero</label>
+      <select id="saved-hero" name="hero" onchange="this.form.submit()">
+        <option value="">Alla heroes</option>
+        {% for h in heroes %}<option value="{{ h.slug }}" {% if chosen and chosen.hero_id == h.hero_id %}selected{% endif %}>{{ h.name }}</option>{% endfor %}
+      </select>
+      <noscript><button type="submit">Filtrera</button></noscript>
+    </form>
+  </header>
+  {% if saved %}
+    <ol class="matches">
+      {% for b in saved %}
+        <li class="match saved-build">
+          <a class="match__link" href="{{ url_for('build_saved', build_id=b.id) }}"><span class="sr-only">Öppna {{ b.name }}</span></a>
+          {{ hero_chip(b.hero_id, show_name=false) }}
+          <span class="match__who">{{ b.name }}</span>
+          <span class="match__kda">{{ b.count }} items</span>
+          <span class="match__meta muted">{{ b.author or "En medlem" }} · {{ b.created_at|rel_time }}</span>
+        </li>
+      {% endfor %}
+    </ol>
+  {% else %}
+    <p class="muted">Inga sparade builds {% if chosen %}för {{ chosen.name }} {% endif %}än. Var först, eller var som alla andra och köp samma sak varje match.</p>
+  {% endif %}
+</section>
+{% endblock %}

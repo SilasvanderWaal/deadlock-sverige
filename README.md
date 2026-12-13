@@ -29,6 +29,9 @@
 | `/utmaningar` | Veckans tre utmaningar och hur det går |
 | `/spelar-nu` | Medlemmar i pågående match (om matchen syns i spelets Watch-flik) och när resten spelade senast |
 | `/patchnotes [patch] [hela]` | Valves patchnoter, senaste eller valfri äldre (autocomplete) |
+| `/build-spara länk [namn]` | Sparar ett build från byggaren på hemsidan (Builds → Gör ett eget) |
+| `/builds [hero] [medlem]` | Sparade builds, med länkar till hemsidan om `SITE_URL` är satt |
+| `/build-ta-bort nummer` | Tar bort ett build du själv sparat |
 
 Data kommer från [Deadlock API](https://api.deadlock-api.com/docs) och lagras i SQLite.
 K/D och winrate kräver minst 5 matcher för att en medlem ska synas i rankingar.
@@ -126,6 +129,7 @@ Varje sorts automatiskt inlägg kan få en egen kanal. Boten behöver *Send Mess
 | `BETS_CHANNEL_ID` | Avgjorda bets, veckopengen, veckans utmaningar och klarade utmaningar |
 | `ACHIEVEMENTS_CHANNEL_ID` | Veckans prestationsroller |
 | `CHANGELOG_CHANNEL_ID` | Patch notes för boten och hemsidan, ur `CHANGELOG.md` (ingen reservkanal: tom = postas inte) |
+| `SITE_URL` | Hemsidans adress som medlemmarna når den på (t.ex. `http://192.168.1.20:8000`). Ger länkar till sparade builds i `/builds` och `/build-spara` |
 
 En kanal som inte är inställd faller tillbaka på `REPORT_CHANNEL_ID`, och sedan på `MATCH_CHANNEL_ID`. Utan någon
 av dem postas inget automatiskt, men kommandona fungerar ändå.
