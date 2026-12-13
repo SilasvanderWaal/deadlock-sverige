@@ -4,7 +4,7 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
-## 2026-12-14: Smalare meny på telefonen
+## 2026-12-13: Smalare meny på telefonen
 
 - Menyn på hemsidan tar nu två rader på telefonen i stället för tre. Ljust och mörkt läge är en liten ikon bredvid loggan, och Matcher är en vanlig länk där. Mer plats för statistiken, som du ändå inte ville se.
 
