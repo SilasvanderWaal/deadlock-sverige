@@ -97,7 +97,7 @@ code { font: 0.9em var(--mono); padding: 0.1em 0.35em; border-radius: 3px; backg
 .brand__name { font-family: var(--display); font-size: 1.2rem; letter-spacing: 0.14em; text-transform: uppercase; }
 .brand__sub { font-size: 0.72rem; letter-spacing: 0.22em; text-transform: uppercase; color: var(--gold); }
 
-.nav { display: flex; align-items: center; gap: 1.25rem; }
+.nav { display: flex; align-items: center; gap: 1.25rem; margin-left: auto; }  /* temaknappen står efter menyn */
 .nav a {
   color: var(--muted); text-decoration: none;
   font-size: 0.78rem; letter-spacing: 0.18em; text-transform: uppercase;
@@ -123,6 +123,8 @@ code { font: 0.9em var(--mono); padding: 0.1em 0.35em; border-radius: 3px; backg
 .theme-toggle:hover { background: var(--gold-soft); }
 [data-theme="dark"] .theme-toggle__light,
 [data-theme="light"] .theme-toggle__dark { display: none; }
+.theme-toggle__dark, .theme-toggle__light { display: inline-flex; align-items: center; gap: 0.45rem; }
+.theme-toggle__icon { display: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* --- inledning ----------------------------------------------------------- */
 
@@ -343,11 +345,26 @@ a.hero--link:hover .hero__img { box-shadow: 0 0 0 1px var(--gold), 0 0 0 3px var
 .pager a { color: var(--gold); text-decoration: none; letter-spacing: 0.14em; text-transform: uppercase; font-size: 0.78rem; }
 @media (max-width: 620px) {
   .feed__table .feed__col-spm, .feed__more { display: none; }
-  .masthead__inner { flex-wrap: wrap; row-gap: 0.75rem; }
-  .nav { gap: 0.5rem 0.75rem; width: 100%; flex-wrap: wrap; }
-  .nav .theme-toggle { margin-left: auto; }
+  /* Telefon: loggan och temaikonen på första raden, menyn på en egen rad under */
+  .masthead__inner { flex-wrap: wrap; row-gap: 0.6rem; padding-block: 0.75rem; }
+  .masthead__inner { column-gap: 0.5rem; }
+  .brand { gap: 0.6rem; min-width: 0; }
+  .brand__emblem { width: 34px; height: 34px; }
+  .brand__name { font-size: 1.05rem; letter-spacing: 0.1em; white-space: nowrap; }
+  .theme-toggle { order: 2; margin-left: auto; padding: 0.45rem; line-height: 0; }
+  .theme-toggle__icon { display: block; }
+  .theme-toggle__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .nav { order: 3; width: 100%; margin-left: 0; justify-content: space-between; flex-wrap: nowrap; gap: 0.5rem; }
+  .nav a { letter-spacing: 0.12em; }
   .nav__long { display: none; }
-  .nav a.nav__cta { padding-inline: 0.75rem; }
+  /* "Matcher" som vanlig länk: pillret tog dubbelt så mycket plats som de andra */
+  .nav a.nav__cta, [data-theme="light"] .nav a.nav__cta {
+    color: var(--muted); background: none; border: 0; border-bottom: 1px solid transparent; border-radius: 0;
+    padding: 0.25rem 0; font-weight: inherit; box-shadow: none; transform: none;
+  }
+  .nav a.nav__cta:hover, .nav a.nav__cta[aria-current="page"], [data-theme="light"] .nav a.nav__cta:hover {
+    color: var(--text); border-bottom-color: var(--gold); box-shadow: none; transform: none;
+  }
 }
 
 .nemesis { list-style: none; margin: 0; padding: 0; }

@@ -4,6 +4,10 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
+## 2026-12-13: Smalare meny på telefonen
+
+- Menyn på hemsidan tar nu två rader på telefonen i stället för tre. Ljust och mörkt läge är en liten ikon bredvid loggan, och Matcher är en vanlig länk där. Mer plats för statistiken, som du ändå inte ville se.
+
 ## 2026-12-13: Builds
 
 - Ny sida **Builds** på hemsidan. Gör ett eget build i byggaren, tryck på **Kopiera build** och klistra in det i spelet. Nu finns det ingen ursäkt för att köpa samma tre items varje match.
