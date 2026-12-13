@@ -20,7 +20,7 @@
 {% else %}
   {% set s = m.streaks %}
   <section class="tiles" aria-label="Sammanfattning">
-    <div class="tile"><span class="tile__label">Matcher</span><span class="tile__value">{{ t.games }}</span><span class="tile__note">{{ t.wins }} V · {{ t.losses }} F</span></div>
+    <div class="tile"><span class="tile__label">Matcher, all time</span><span class="tile__value">{{ t.games }}</span><span class="tile__note">{{ t.wins }} V · {{ t.losses }} F</span></div>
     <div class="tile"><span class="tile__label">Winrate</span><span class="tile__value">{{ rate(t.winrate, t.rated, " %") }}</span>{{ winbar(t.winrate) }}</div>
     <div class="tile"><span class="tile__label">K/D</span><span class="tile__value">{{ "%.2f"|format(t.kd) }}</span><span class="tile__note">{{ t.kills }}/{{ t.deaths }}/{{ t.assists }}</span></div>
     <div class="tile"><span class="tile__label">Senaste veckan</span><span class="tile__value">{{ m.week.games }}</span><span class="tile__note">{% if m.week.games %}{{ m.week.wins }} V · {{ m.week.losses }} F{% else %}inga matcher{% endif %}</span></div>

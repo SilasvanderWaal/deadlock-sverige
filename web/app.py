@@ -32,7 +32,7 @@ PERIODS = {"vecka": "Senaste veckan", "månad": "Senaste 30 dagarna", "totalt": 
 # Korta flikar på telefon, där de långa inte får plats på en rad. Rubriken ovanför visar alltid den långa.
 SHORT_LABELS = {"vecka": "7 dagar", "månad": "30 dagar", "totalt": "All time",
                 "alla": "Alla", "låg": "Låg", "mellan": "Mellan", "hög": "Hög"}
-DEFAULT_PERIOD = "månad"
+DEFAULT_PERIOD = "totalt"  # samma period som medlemssidans siffror, så de stämmer överens
 
 
 def rel_time(ts: int | None, now: int | None = None) -> str:
@@ -382,7 +382,7 @@ def create_app() -> Flask:
         bracket = request.args.get("rank", "alla")
         if bracket not in stats.RANK_BRACKETS:
             bracket = "alla"
-        result, problem, v, typical = None, None, None, {}
+        result, problem, v, typical, counters = None, None, None, {}, []
         if me:
             async def work(api):
                 general = stats.cached_item_stats(me, bracket) or await stats.fetch_item_stats(api, me, bracket)
@@ -396,6 +396,8 @@ def create_app() -> Flask:
                 problem = "error"
             else:
                 result = stats.match_suggestion(general, matchup, enemies, catalog)
+                counters = [{**c, "items": [{**catalog[i["item_id"]], **i} for i in c["items"]]}
+                            for c in stats.counter_items(general, matchup, enemies, catalog)]
                 typical = {h: [{**catalog[t["item_id"]], **t} for t in stats.typical_items(common, h, catalog)]
                            for h in {*team, *enemies}}
                 if any(result["build"]["phases"].values()):
@@ -414,6 +416,7 @@ def create_app() -> Flask:
                                                key=lambda h: h["name"]),
             slugs={h: hero_slug(heroes[h]["name"]) for h in heroes}, me=me, team=team, enemies=enemies,
             bracket=bracket, brackets=stats.RANK_BRACKETS, b=v, result=result, problem=problem, typical=typical,
+            counters=counters,
             team_size=stats.TEAM_SIZE,
         )
 

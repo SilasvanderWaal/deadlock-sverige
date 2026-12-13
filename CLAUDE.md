@@ -27,7 +27,7 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
 
 - `web/`: Flask-hemsidan (`web/app.py`, mallar, `static/style.css`). Läser **bara** `stats.site_*` och
   `stats.hero_catalog()`, som filtrerar på `members.public_stats = 1` i SQL. Använd aldrig `all_members()`, rankningar
-  eller stackfunktioner där. Sekretessbelagd och obefintlig akt ger samma 404. Tema: Deadlocks rökiga art déco i
+  eller stackfunktioner där. Sekretessbelagd och obefintlig akt ger samma 404. Startsidan visar all time som standard (`DEFAULT_PERIOD`), samma som medlemssidans siffror. Tema: Deadlocks rökiga art déco i
   marinblått och guld, mörkt läge som standard. Namn kommer från `members.display_name` (sparas vid profilsynk),
   hjältar från tabellen `heroes` (`stats.refresh_heroes`, en gång per dygn). Hero-sidor: `/heroes` och `/hero/<slug>`
   (`app.hero_slug(namn)`, ID omdirigeras), ur `stats.site_heroes`/`site_hero`; makrot `hero_chip` länkar dit
@@ -109,6 +109,9 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   markerar items som inte finns i det allmänna buildet. Lagkamrater ändrar inte förslaget (API:et saknar
   lagkamratsfilter); de och fienderna visas med vad de brukar köpa (`bucket=hero`, `stats.typical_items`). Cachas
   ett dygn i `analytics_cache`: högst tre anrop per hero och rankspann och dygn, inga för en tom sida.
+  **Kontringar** (`stats.counter_items`, samma rader, inga nya anrop): per fiende de items vars winrate mot heroen
+  överstiger itemets egen allmänna winrate mest (itemet jämförs med sig självt, inte med sin tier), krympt mot den
+  allmänna med `OPTIMAL_PRIOR`, lägre popularitetsspärr än buildet (`COUNTER_MIN_SHARE`), minst `COUNTER_MIN_MATCHES`.
 - `cogs/deep.py`: `/hero` (ur `matches`), `/utmärkelser` (ur tabellen `scoreboard`, som fylls av
   `stats.refresh_scoreboards` i det timvisa jobbet: `len(stats.AWARDS)` × 3 perioder anrop, ~2 MB analytics-kvot styck).
 - `cogs/help.py`: `/hjälp` och `/help` listar kommandoträdet grupperat per cog. En ny cog behöver en rubrik i
