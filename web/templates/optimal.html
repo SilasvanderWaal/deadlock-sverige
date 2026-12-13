@@ -13,8 +13,10 @@
 </section>
 
 <nav class="tabs" aria-label="Rank">
-  {% for key, (label, _, _) in brackets.items() %}
-    <a href="{{ url_for('optimal', slug=request.view_args.slug, rank=key) }}" {% if key == bracket %}aria-current="page"{% endif %}>{{ tab_label(key, label) }}</a>
+  {% for key, (label, low, _) in brackets.items() %}
+    {#- Ikonen är spannets lägsta rank, så att "Mellan" syns som Emissary och uppåt -#}
+    <a class="{{ 'tab--icon' if low }}" href="{{ url_for('optimal', slug=request.view_args.slug, rank=key) }}" {% if key == bracket %}aria-current="page"{% endif %}>
+      {%- if low and rank_image(low) %}<img class="tab__icon" src="{{ rank_image(low) }}" alt="" width="22" height="22">{% endif %}{{ tab_label(key, label) }}</a>
   {% endfor %}
 </nav>
 

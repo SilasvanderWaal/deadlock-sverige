@@ -6,7 +6,7 @@ en ändrad rubrik räknas som ny och postas igen.
 
 ## 2026-12-13: Flikar som får plats
 
-- Flikarna för period på startsidan och hero-sidorna heter "7 dagar", "30 dagar" och "All time" på telefonen, så att de får plats på en rad. Rankflikarna för optimal build blir "Alla", "Låg", "Mellan" och "Hög". På datorn står det som förut.
+- Flikarna för period på startsidan och hero-sidorna heter "7 dagar", "30 dagar" och "All time" på telefonen, så att de får plats på en rad. Rankflikarna för optimal build blir "Alla", "Låg", "Mellan" och "Hög", med ikonen för spannets lägsta rank, så att du ser att "Mellan" betyder Emissary och uppåt. På datorn står rank-namnen som förut, nu också med ikon.
 
 ## 2026-12-13: Smalare meny på telefonen
 
