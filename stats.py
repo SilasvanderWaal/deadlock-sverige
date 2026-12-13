@@ -2034,3 +2034,39 @@ def match_suggestion(general_rows: list[dict], matchup_rows: list[dict] | None, 
     before = {s["item_id"] for p in general["phases"].values() for s in p}
     now = {s["item_id"] for p in build["phases"].values() for s in p}
     return {"build": build, "general": general, "new": now - before, "against": True}
+
+
+COUNTERS_PER_ENEMY = 3
+COUNTER_MIN_MATCHES = 100    # köp mot just den fienden; färre än så är brus
+COUNTER_MIN_SHARE = 0.03     # lägre spärr än optimal build: counters är ofta nischköp
+COUNTER_MIN_LIFT = 0.01      # minst en procentenhet bättre än itemets vanliga winrate
+
+
+def counter_items(general_rows: list[dict], matchup_rows: list[dict] | None, enemy_ids: list[int],
+                  items: dict[int, dict], limit: int = COUNTERS_PER_ENEMY) -> list[dict]:
+    """Counters: per fiende de items vars winrate stiger mest mot just den heroen jämfört med itemets vanliga winrate.
+
+    Itemet jämförs med sig självt, så att dyra items (som köps av lag som redan vinner) inte ser bra ut av den
+    anledningen. Små urval dras mot itemets vanliga winrate (OPTIMAL_PRIOR). Inga nya anrop: samma rader som buildet.
+    [{hero_id, items: [{item_id, lift, winrate, base, matches}]}] i fiendernas ordning, fiender utan counters utelämnas.
+    """
+    base = {r["item_id"]: r["wins"] / r["matches"] for r in general_rows if r["matches"] >= OPTIMAL_MIN_MATCHES}
+    out = []
+    for enemy in dict.fromkeys(enemy_ids):
+        rows = [r for r in matchup_rows or [] if r.get("bucket") == enemy and r["item_id"] in items
+                and r["item_id"] in base]
+        if not rows:
+            continue
+        popular = max(r["matches"] for r in rows)
+        found = []
+        for r in rows:
+            if r["matches"] < COUNTER_MIN_MATCHES or r["matches"] < COUNTER_MIN_SHARE * popular:
+                continue
+            usual = base[r["item_id"]]
+            shrunk = (r["wins"] + OPTIMAL_PRIOR * usual) / (r["matches"] + OPTIMAL_PRIOR)
+            if shrunk - usual >= COUNTER_MIN_LIFT:
+                found.append({"item_id": r["item_id"], "lift": shrunk - usual, "winrate": r["wins"] / r["matches"],
+                              "base": usual, "matches": r["matches"]})
+        if found:
+            out.append({"hero_id": enemy, "items": sorted(found, key=lambda f: -f["lift"])[:limit]})
+    return out

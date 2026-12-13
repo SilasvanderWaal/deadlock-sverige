@@ -750,3 +750,11 @@ span.team-a, span.team-b, dd.team-a, dd.team-b { color: var(--team); }
   .picker__grid { grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); }
   .picker__hero .hero__img { width: 40px; height: 40px; }
 }
+
+/* Matchhjälpens kontringar: ikon, namn och hur mycket bättre itemet går mot heroen */
+.counters { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; }
+.counter { display: inline-flex; align-items: center; gap: 0.45rem; }
+.counter__text { display: flex; flex-direction: column; line-height: 1.2; }
+.counter__name { font-size: 0.9rem; }
+.counter__meta { font-size: 0.78rem; color: var(--muted); }
+.counter__lift { color: var(--win); font-weight: 600; }

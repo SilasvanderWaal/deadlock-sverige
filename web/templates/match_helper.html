@@ -108,6 +108,35 @@
     </section>
     {{ build.phases(b, stats=true) }}
 
+    {% if enemies %}
+      <section class="panel helper__counters">
+        <header class="panel__head">
+          <h2>Counters</h2>
+          <p class="muted">Items som vinner mer mot just den heroen än de brukar göra.</p>
+        </header>
+        {% if counters %}
+          <ul class="typical-list">
+            {% for c in counters %}
+              <li class="typical">
+                {{ hero_chip(c.hero_id) }}
+                <span class="counters">
+                  {% for it in c["items"] %}
+                    <span class="counter" title="{{ it.name }}: {{ '%.0f'|format(100 * it.winrate) }} % mot heroen, {{ '%.0f'|format(100 * it.base) }} % annars">
+                      {{ item_icon(it, 28) }}
+                      <span class="counter__text"><span class="counter__name">{{ it.name }}</span>
+                        <span class="counter__meta"><strong class="counter__lift">+{{ '%.0f'|format(100 * it.lift) }} pp</strong> · {{ '{:,}'.format(it.matches).replace(',', ' ') }} matcher</span></span>
+                    </span>
+                  {% endfor %}
+                </span>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="muted">Inget sticker ut mot de här fienderna. Kör buildet ovan och hoppas på det bästa.</p>
+        {% endif %}
+      </section>
+    {% endif %}
+
     {% if enemies or team %}
       <div class="columns columns--even helper__typical">
         {% if enemies %}
@@ -129,6 +158,9 @@
       andra items i samma tier, små urval dras mot snittet och sällsynta köp räknas inte. "Mot laget" betyder att
       itemet inte finns i det allmänna buildet. Lagkamraterna ändrar inte förslaget, Deadlock API har ingen statistik
       för vem man spelar med, men det kan vara bra att veta vad de brukar köpa (tier 3 och uppåt, mest köpta först).
+      Counters jämför ett items winrate mot en viss fiende med samma items winrate i alla matcher, i procentenheter
+      (pp). Små urval dras mot det vanliga, så siffrorna är hellre för låga än för höga. Statistik, inte facit:
+      ett item kan se bra ut för att det köps i matcher som redan går bra.
     </p>
   {% endif %}
 {% endif %}

@@ -1173,6 +1173,8 @@ def test_site_hides_members_who_chose_private():
         html = r.get_data(as_text=True)
         assert "Cleo Hemlig" not in html and str(ACC[CLEO]) not in html, "sekretessbelagd medlem syns"
     assert "Alva Akt" in pages[0].get_data(as_text=True)
+    front = client.get("/").get_data(as_text=True)
+    assert '<p class="eyebrow">All time</p>' in front, "startsidan visar samma period som medlemssidan"
     assert "Bo Byrå" in pages[-1].get_data(as_text=True)  # offentlig lagkamrat
 
     # Sekretessbelagd och obefintlig akt ger samma svar
@@ -1628,6 +1630,29 @@ def test_match_suggestion_against_lineup():
         stats.OPTIMAL_SIZES["early"] = old
 
 
+def test_counter_items_lift_against_enemy():
+    items = {i: {"item_id": i, "tier": 2} for i in (1, 2, 3, 4, 5)}
+    general = [stat(1, 500, 1000, 100), stat(2, 500, 1000, 100), stat(3, 600, 1000, 100),
+               stat(4, 500, 1000, 100), stat(5, 20, 40, 100)]
+    matchup = [
+        mstat(1, 20, 650, 1000, 100),   # +15 pp före krympning: tydlig counter
+        mstat(2, 20, 80, 100, 100),     # 80 % på 100 matcher: krymps till 60 %, alltså +10 pp
+        mstat(3, 20, 600, 1000, 100),   # samma som vanligt: ingen counter
+        mstat(4, 20, 60, 90, 100),      # för få matcher
+        mstat(5, 20, 900, 1000, 100),   # saknar vanlig winrate (för få matcher allmänt)
+        mstat(1, 21, 400, 1000, 100),   # sämre mot fiende 21
+        mstat(1, 99, 900, 1000, 100),   # fiende som inte är med
+    ]
+    found = stats.counter_items(general, matchup, [20, 21, 20], items)
+    assert [c["hero_id"] for c in found] == [20], "fiende utan counters utelämnas, dubbletter räknas en gång"
+    picks = found[0]["items"]
+    assert [p["item_id"] for p in picks] == [1, 2]
+    assert round(picks[0]["lift"], 3) == 0.125 and picks[0]["winrate"] == 0.65 and picks[0]["base"] == 0.5
+    assert round(picks[1]["lift"], 3) == 0.1
+    assert stats.counter_items(general, None, [20], items) == []
+    assert len(stats.counter_items(general, matchup, [20], items, limit=1)[0]["items"]) == 1
+
+
 def test_typical_items_prefers_core_items():
     items = {1: {"tier": 1}, 3: {"tier": 3}, 4: {"tier": 4}, 5: {"tier": 4}}
     rows = [mstat(1, 7, 900, 9000, 100), mstat(3, 7, 50, 100, 900), mstat(4, 7, 300, 500, 1500),
@@ -1660,11 +1685,13 @@ def test_match_helper_page():
         html = client.get(url).get_data(as_text=True)
         assert "Haze mot 1 fiende" in html and "Mot laget" in html and "Kopiera build" in html
         assert "Fienderna brukar köpa" in html and "Ditt lag brukar köpa" in html
+        counters = html.split("<h2>Counters</h2>")[1].split("</section>")[0]
+        assert "Sköld" in counters and "+21 pp" in counters and "Kula" not in counters and "Glas" not in counters
         assert len(calls) == 3
         client.get(url)
         assert len(calls) == 3, "allt cachat ett dygn"
         plain = client.get("/matchhjalp?du=haze").get_data(as_text=True)
-        assert "Inga fiender valda" in plain and len(calls) == 3
+        assert "Inga fiender valda" in plain and len(calls) == 3 and "<h2>Counters</h2>" not in plain
     finally:
         restore()
 
