@@ -717,3 +717,36 @@ span.team-a, span.team-b, dd.team-a, dd.team-b { color: var(--team); }
 .typical:first-child { border-top: 0; }
 .typical__items { display: inline-flex; gap: 0.3rem; flex-wrap: wrap; }
 @media (max-width: 620px) { .helper__grid { grid-template-columns: 1fr 1fr; } }
+
+/* Matchhjälpens hero-väljare: tryck på ikoner i stället för att välja i listor */
+.picker__team { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); align-items: center; gap: 0.5rem; padding: 0.35rem 0.4rem; border-radius: var(--radius); border: 1px solid transparent; }
+.picker__team--active { border-color: var(--gold); background: var(--gold-soft); }
+.picker__label {
+  font: inherit; font-size: 0.72rem; letter-spacing: 0.16em; text-transform: uppercase; text-align: left;
+  color: var(--muted); background: none; border: 0; padding: 0.3rem 0; cursor: pointer;
+}
+.picker__team--active .picker__label { color: var(--text); }
+.picker__slots { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.picker__slot {
+  width: 40px; height: 40px; padding: 0; border-radius: 50%; cursor: pointer; flex: none;
+  background: var(--surface-2); border: 1px dashed var(--line-strong);
+}
+.picker__slot--filled { border: 0; background: none; }
+.picker__slot .hero__img { width: 40px; height: 40px; }
+.picker__slot--filled:hover .hero__img { box-shadow: 0 0 0 2px var(--loss); }
+.picker__hint { font-size: 0.85rem; margin: 0.6rem 0 0.5rem; min-height: 1.3em; }
+.picker__grid { list-style: none; margin: 0 0 1.25rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 0.4rem; }
+.picker__hero {
+  width: 100%; display: grid; justify-items: center; gap: 0.25rem; padding: 0.35rem 0.15rem; cursor: pointer;
+  font: inherit; color: var(--text); background: none; border: 1px solid transparent; border-radius: var(--radius);
+}
+.picker__hero .hero__img { width: 44px; height: 44px; }
+.picker__hero:hover:not(:disabled) { border-color: var(--gold); background: var(--gold-soft); }
+.picker__hero:disabled { opacity: 0.25; cursor: default; }
+.picker__name { font-size: 0.68rem; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 620px) {
+  .picker__team { grid-template-columns: 1fr; gap: 0.25rem; }
+  .picker__slot, .picker__slot .hero__img { width: 36px; height: 36px; }
+  .picker__grid { grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); }
+  .picker__hero .hero__img { width: 40px; height: 40px; }
+}

@@ -29,7 +29,30 @@
     vilket är ungefär hur länge du överlever ändå.</p>
 </section>
 
-<form class="panel helper" action="{{ url_for('match_helper') }}#forslag" method="get">
+<form class="panel helper" id="helper" action="{{ url_for('match_helper') }}#forslag" method="get">
+  {# Med JavaScript: tryck på hero-ikoner i stället för att välja i listor. Listorna nedan är formulärets fält
+     (och reserven utan JavaScript); väljaren fyller i dem. #}
+  <div class="picker" hidden>
+    {% for group, label, count in (("du", "Du", 1), ("fiende", "Fiender", team_size), ("lag", "Ditt lag", team_size - 1)) %}
+      <div class="picker__team" data-team="{{ group }}">
+        <button class="picker__label" type="button" data-activate="{{ group }}" aria-pressed="false">{{ label }}</button>
+        <div class="picker__slots">
+          {% for i in range(count) %}<button class="picker__slot" type="button" data-slot="{{ group }}" data-index="{{ i }}" aria-label="{{ label }}: tom plats"></button>{% endfor %}
+        </div>
+      </div>
+    {% endfor %}
+    <p class="picker__hint muted" role="status"></p>
+    <ul class="picker__grid">
+      {% for h in heroes %}
+        <li><button class="picker__hero" type="button" data-slug="{{ h.slug }}" data-name="{{ h.name }}"{% if h.color %} style="--hero: {{ h.color }}"{% endif %}>
+          {% if h.image %}<img class="hero__img" src="{{ h.image }}" alt="" width="44" height="44" loading="lazy">{% else %}<span class="hero__img hero__img--none" aria-hidden="true"></span>{% endif %}
+          <span class="picker__name">{{ h.name }}</span>
+        </button></li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <div class="helper__selects">
   <fieldset class="helper__group">
     <legend>Du</legend>
     {{ hero_select("du", me, "Din hero", "Välj din hero") }}
@@ -46,6 +69,7 @@
       {% for i in range(team_size - 1) %}{{ hero_select("lag", team[i] if i < team|length else none, "Lagkamrat " ~ (i + 1), "Lagkamrat " ~ (i + 1)) }}{% endfor %}
     </div>
   </fieldset>
+  </div>
   <div class="helper__foot">
     <label>Rank
       <select name="rank">
@@ -110,4 +134,76 @@
 {% endif %}
 </div>
 <script src="{{ url_for('static', filename='copy-build.js') }}"></script>
+<script>
+(() => {
+  // Hero-väljaren: fyller i formulärets listor. En hero kan bara finnas en gång i en match.
+  const form = document.getElementById("helper");
+  const picker = form.querySelector(".picker");
+  const heroes = {};
+  form.querySelectorAll(".picker__hero").forEach((b) => { heroes[b.dataset.slug] = b; });
+  const selects = (group) => [...form.querySelectorAll(`select[name="${group}"]`)];
+  const labels = { du: "dig", fiende: "fienderna", lag: "ditt lag" };
+  const order = ["du", "fiende", "lag"];
+  let active = order.find((g) => selects(g).some((s) => !s.value)) || "fiende";
+
+  function render() {
+    const taken = new Set(order.flatMap((g) => selects(g).map((s) => s.value)).filter(Boolean));
+    for (const g of order) {
+      const values = selects(g).map((s) => s.value);
+      form.querySelectorAll(`[data-slot="${g}"]`).forEach((slot, i) => {
+        const hero = heroes[values[i]];
+        slot.replaceChildren();
+        slot.classList.toggle("picker__slot--filled", !!hero);
+        if (hero) {
+          slot.append(hero.querySelector(".hero__img").cloneNode(true));
+          slot.style.setProperty("--hero", hero.style.getPropertyValue("--hero"));
+          slot.title = slot.ariaLabel = `Ta bort ${hero.dataset.name}`;
+        } else {
+          slot.style.removeProperty("--hero");
+          slot.title = "";
+          slot.ariaLabel = "Tom plats";
+        }
+      });
+      const team = form.querySelector(`[data-team="${g}"]`);
+      team.classList.toggle("picker__team--active", g === active);
+      team.querySelector("[data-activate]").setAttribute("aria-pressed", g === active ? "true" : "false");
+    }
+    form.querySelectorAll(".picker__hero").forEach((b) => {
+      const used = taken.has(b.dataset.slug);
+      b.disabled = used;
+      b.setAttribute("aria-pressed", used ? "true" : "false");
+    });
+    const full = selects(active).every((s) => s.value);
+    form.querySelector(".picker__hint").textContent = full
+      ? `Fullt för ${labels[active]}. Tryck på en vald hero för att ta bort den, eller på en annan rad.`
+      : `Tryck på en hero för att lägga till ${active === "du" ? "din hero" : "i " + labels[active]}.`;
+  }
+
+  form.querySelectorAll(".picker__hero").forEach((b) => b.addEventListener("click", () => {
+    const empty = selects(active).find((s) => !s.value);
+    if (!empty) return;
+    empty.value = b.dataset.slug;
+    // Nästa rad när den här är full: först dig, sedan fienderna, sist laget
+    if (selects(active).every((s) => s.value)) active = order.find((g) => selects(g).some((s) => !s.value)) || active;
+    render();
+  }));
+  form.querySelectorAll("[data-slot]").forEach((slot) => slot.addEventListener("click", () => {
+    const g = slot.dataset.slot;
+    const s = selects(g)[Number(slot.dataset.index)];
+    if (s.value) {
+      // Luckan fylls av de efterföljande, så att platserna alltid fylls från vänster
+      const list = selects(g);
+      const values = list.map((x) => x.value).filter((v) => v !== s.value);
+      list.forEach((x, i) => { x.value = values[i] || ""; });
+    }
+    active = g;
+    render();
+  }));
+  form.querySelectorAll("[data-activate]").forEach((b) => b.addEventListener("click", () => { active = b.dataset.activate; render(); }));
+
+  picker.hidden = false;
+  form.querySelector(".helper__selects").hidden = true;
+  render();
+})();
+</script>
 {% endblock %}

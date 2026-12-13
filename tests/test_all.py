@@ -1651,7 +1651,11 @@ def test_match_helper_page():
         return [stat(900, 600, 1000, 100), stat(901, 450, 1000, 120), stat(902, 500, 1000, 1500)]
     client, calls, restore = match_site({deadlock_api.ITEM_STATS_PATH: item_stats})
     try:
-        assert client.get("/matchhjalp").status_code == 200 and calls == [], "tom sida kostar inget"
+        empty = client.get("/matchhjalp")
+        assert empty.status_code == 200 and calls == [], "tom sida kostar inget"
+        page = empty.get_data(as_text=True)
+        assert 'class="picker__hero" type="button" data-slug="haze"' in page, "hero-väljaren med ikoner"
+        assert page.count('<select name="fiende">') == stats.TEAM_SIZE, "listorna finns kvar som formulärets fält"
         url = "/matchhjalp?du=haze&fiende=seven&fiende=&fiende=okand&lag=mo-krill&lag=haze"
         html = client.get(url).get_data(as_text=True)
         assert "Haze mot 1 fiende" in html and "Mot laget" in html and "Kopiera build" in html
