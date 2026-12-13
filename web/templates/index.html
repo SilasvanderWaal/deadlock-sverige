@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import rank, rate, winbar with context %}
+{% from "_macros.html" import rank, rate, winbar, tab_label with context %}
 {% block content %}
 <section class="intro">
   <p class="eyebrow">{{ periods[period] }}</p>
@@ -9,7 +9,7 @@
 
 <nav class="tabs" aria-label="Period">
   {% for key, label in periods.items() %}
-    <a href="{{ url_for('index', period=key) }}" {% if key == period %}aria-current="page"{% endif %}>{{ label }}</a>
+    <a href="{{ url_for('index', period=key) }}" {% if key == period %}aria-current="page"{% endif %}>{{ tab_label(key, label) }}</a>
   {% endfor %}
 </nav>
 

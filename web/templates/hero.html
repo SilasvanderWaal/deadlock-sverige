@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import hero_chip, rate, winbar with context %}
+{% from "_macros.html" import hero_chip, rate, winbar, tab_label with context %}
 {% block title %}{{ info.name }}{% endblock %}
 {% block content %}
 <section class="intro intro--member">
@@ -20,7 +20,7 @@
 
 <nav class="tabs" aria-label="Period">
   {% for key, label in periods.items() %}
-    <a href="{{ url_for('hero', slug=request.view_args.slug, period=key) }}" {% if key == period %}aria-current="page"{% endif %}>{{ label }}</a>
+    <a href="{{ url_for('hero', slug=request.view_args.slug, period=key) }}" {% if key == period %}aria-current="page"{% endif %}>{{ tab_label(key, label) }}</a>
   {% endfor %}
 </nav>
 

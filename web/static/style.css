@@ -158,6 +158,15 @@ h2 { font-size: 1.15rem; letter-spacing: 0.1em; text-transform: uppercase; }
 }
 .tabs a:hover { color: var(--text); }
 .tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--gold); }
+.tab__short { display: none; }
+.tabs a.tab--icon { display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; }
+.tab__icon { flex: none; object-fit: contain; }
+@media (max-width: 620px) {
+  .tabs { flex-wrap: nowrap; }
+  .tabs a { flex: 1 1 0; text-align: center; padding-inline: 0.4rem; letter-spacing: 0.1em; white-space: nowrap; }
+  .tab__long { display: none; }
+  .tab__short { display: inline; }
+}
 
 /* --- paneler ------------------------------------------------------------- */
 
