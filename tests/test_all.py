@@ -1475,6 +1475,222 @@ def test_player_page_only_for_players_from_shown_matches():
         restore()
 
 
+# --- items och builds -------------------------------------------------------------
+
+def add_items(*rows):
+    """(item_id, namn, tier, slot, cost)"""
+    with db.connect() as c:
+        c.executemany("INSERT INTO items (item_id, name, tier, slot, cost, image) VALUES (?, ?, ?, ?, ?, NULL)", rows)
+
+
+def stat(item_id, wins, matches, buy):
+    return {"item_id": item_id, "wins": wins, "losses": matches - wins, "matches": matches, "avg_buy_time_s": buy}
+
+
+def test_optimal_build_compares_within_tier():
+    items = {i: {"item_id": i, "tier": t, "name": str(i)} for i, t in
+             ((1, 1), (2, 1), (3, 1), (4, 1), (10, 4), (11, 4), (12, 4))}
+    rows = [
+        stat(1, 520, 1000, 120),    # tier 1, 52 %: bäst i sin tier
+        stat(2, 480, 1000, 200),    # tier 1, 48 %: sämre än snittet
+        stat(3, 16, 20, 150),       # 80 % på 20 matcher: för få, räknas inte
+        stat(4, 70, 90, 100),       # under en tiondel av tierns mest köpta: nisch, räknas inte
+        stat(10, 640, 1000, 1500),  # tier 4, 64 %: rå winrate högst av alla, men snittet i tier 4
+        stat(11, 700, 1000, 1700),  # tier 4, 70 %: bäst i sin tier
+        stat(12, 580, 1000, 1600),
+        stat(99, 999, 1000, 100),   # okänt item (inte i katalogen)
+    ]
+    result = stats.optimal_build(rows, items)
+    early, late = result["phases"]["early"], result["phases"]["late"]
+    assert [s["item_id"] for s in early] == [1, 2], "ordning efter köptid"
+    assert early[0]["edge"] > 0 > early[1]["edge"]
+    assert {s["item_id"] for s in late} == {10, 11, 12} and result["phases"]["mid"] == []
+    best = max(late, key=lambda s: s["edge"])
+    assert best["item_id"] == 11 and abs(best["winrate"] - 0.7) < 1e-9
+    assert result["considered"] == 5
+    stats.OPTIMAL_SIZES["late"], old = 1, stats.OPTIMAL_SIZES["late"]
+    try:
+        assert [s["item_id"] for s in stats.optimal_build(rows, items)["phases"]["late"]] == [11]
+    finally:
+        stats.OPTIMAL_SIZES["late"] = old
+
+
+def test_parse_build_and_params_round_trip():
+    heroes = {1: {"name": "Haze"}, 7: {"name": "Mo & Krill"}}
+    items = {900: {}, 901: {}, 902: {}}
+    b = stats.parse_build({"hero": "mo-krill", "e": "900,900,abc,5", "l": "902,901", "namn": "  glas   kanon "},
+                          heroes, items)
+    assert b == {"hero_id": 7, "name": "glas kanon", "phases": {"early": [900], "mid": [], "late": [902, 901]}}
+    assert stats.build_params(b, heroes) == {"hero": "mo-krill", "e": "900", "l": "902,901", "namn": "glas kanon"}
+    assert stats.parse_build(stats.build_params(b, heroes), heroes, items) == b
+    assert stats.parse_build({"hero": "1", "m": "901"}, heroes, items)["name"] == "Haze-build"
+    for bad in ({"hero": "nobody", "e": "900"}, {"hero": "haze"}, {"hero": "haze", "e": "5,6"}):
+        try:
+            stats.parse_build(bad, heroes, items)
+            raise AssertionError(f"ska nekas: {bad}")
+        except stats.BuildError:
+            pass
+
+
+def test_saved_builds_owner_limit_and_privacy():
+    setup_site()  # Alva och Bo offentliga, Cleo privat
+    add_items((900, "Kula", 1, "weapon", 500))
+    build = {"hero_id": 1, "name": "A", "phases": {"early": [900], "mid": [], "late": []}}
+    a = stats.save_build(ALVA, build, now=NOW)
+    c = stats.save_build(CLEO, {**build, "name": "C"}, now=NOW + 1)
+    assert [b["id"] for b in stats.saved_builds()] == [c, a]
+    assert [b["id"] for b in stats.saved_builds(discord_id=ALVA)] == [a]
+    site = {b["name"]: b for b in stats.site_builds()}
+    assert site["A"]["author"] == "Alva Akt" and site["C"]["author"] is None, "privat medlem syns inte med namn"
+    assert "discord_id" not in site["A"]
+    assert stats.delete_build(a, BO) is False, "bara den som sparade får ta bort"
+    assert stats.delete_build(a, ALVA) is True and stats.site_build(a) is None
+    old, stats.MAX_BUILDS_PER_MEMBER = stats.MAX_BUILDS_PER_MEMBER, 1
+    try:
+        stats.save_build(CLEO, build)
+        raise AssertionError("taket ska gälla")
+    except stats.BuildError:
+        pass
+    finally:
+        stats.MAX_BUILDS_PER_MEMBER = old
+
+
+def test_item_stats_fetched_once_per_day():
+    reset_db()
+    api = FakeAPI({deadlock_api.ITEM_STATS_PATH: [
+        {"item_id": 900, "bucket": 0, "wins": 6, "losses": 4, "matches": 10, "avg_buy_time_s": 321.5, "players": 9},
+    ]})
+    rows = asyncio.run(stats.fetch_item_stats(api, 1, "hög", now=NOW))
+    assert rows == [{"item_id": 900, "wins": 6, "losses": 4, "matches": 10, "avg_buy_time_s": 321.5}]
+    assert api.calls == [(deadlock_api.ITEM_STATS_PATH, {"hero_id": 1, "min_average_badge": 101, "max_average_badge": 116})]
+    assert stats.cached_item_stats(1, "hög", now=NOW + 60) == rows
+    assert stats.cached_item_stats(1, "alla", now=NOW + 60) is None
+    assert stats.cached_item_stats(1, "hög", now=NOW + stats.ITEM_STATS_MAX_AGE + 1) is None
+    asyncio.run(stats.fetch_item_stats(api, 2, "alla", now=NOW))
+    assert api.calls[-1] == (deadlock_api.ITEM_STATS_PATH, {"hero_id": 2})
+
+
+def test_build_pages():
+    setup_site()
+    add_items((900, "Kula", 1, "weapon", 500), (901, "Sköld", 2, "vitality", 1250), (902, "Glas", 4, "spirit", 6200))
+    client, calls, restore = match_site({deadlock_api.ITEM_STATS_PATH: [
+        stat(900, 520, 1000, 120), stat(901, 500, 1000, 700), stat(902, 600, 1000, 1500),
+    ]})
+    try:
+        assert "Kula" in client.get("/items").get_data(as_text=True)
+        assert client.get("/builds/ny?hero=haze&e=900").status_code == 200
+        r = client.get("/build?hero=haze&e=900&m=901&namn=Test")
+        html = r.get_data(as_text=True)
+        assert r.status_code == 200 and "Test" in html and "Kopiera build" in html and "/build-spara länk:" in html
+        assert "1 750" in html, "kostnad i souls"
+        assert client.get("/build?hero=haze").status_code == 400
+        build_id = stats.save_build(BO, stats.parse_build({"hero": "haze", "l": "902", "namn": "Bos"},
+                                                          stats.hero_catalog(), stats.item_catalog()))
+        page = client.get(f"/build/{build_id}").get_data(as_text=True)
+        assert "Sparat av Bo Byrå" in page and "/build-spara" not in page
+        assert "Bos" in client.get("/builds?hero=haze").get_data(as_text=True)
+        assert client.get("/build/999").status_code == 404
+        assert client.get("/builds/optimal?hero=Haze").headers["Location"].endswith("/builds/optimal/haze")
+        opt = client.get("/builds/optimal/haze?rank=hög").get_data(as_text=True)
+        assert "Optimal build · Ascendant–Eternus" in opt and "Glas" in opt and "Kopiera build" in opt
+        client.get("/builds/optimal/haze?rank=hög")
+        assert len(calls) == 1, "andra besöket ur cachen"
+        assert client.get("/builds/optimal/nobody").status_code == 404
+    finally:
+        restore()
+
+
+def mstat(item_id, enemy, wins, matches, buy):
+    return {**stat(item_id, wins, matches, buy), "bucket": enemy}
+
+
+def test_match_suggestion_against_lineup():
+    items = {i: {"item_id": i, "tier": 1, "name": str(i)} for i in (1, 2, 3)}
+    general = [stat(1, 550, 1000, 100), stat(2, 500, 1000, 110), stat(3, 450, 1000, 120)]
+    matchup = [  # mot fiende 20 och 21 vänder det: item 3 vinner, item 1 förlorar
+        mstat(1, 20, 400, 1000, 100), mstat(3, 20, 650, 1000, 200),
+        mstat(1, 21, 450, 1000, 120), mstat(3, 21, 600, 1000, 100), mstat(2, 21, 500, 1000, 110),
+        mstat(1, 99, 900, 1000, 100),   # fiende som inte är med i matchen
+    ]
+    rows = {r["item_id"]: r for r in stats.lineup_rows(matchup, [20, 21])}
+    assert rows[1]["matches"] == 2000 and rows[1]["wins"] == 850 and rows[1]["avg_buy_time_s"] == 110
+    assert rows[3]["avg_buy_time_s"] == 150 and rows[2]["matches"] == 1000
+    old = stats.OPTIMAL_SIZES["early"]
+    stats.OPTIMAL_SIZES["early"] = 1
+    try:
+        s = stats.match_suggestion(general, matchup, [20, 21], items)
+        assert s["against"] and [x["item_id"] for x in s["build"]["phases"]["early"]] == [3] and s["new"] == {3}
+        assert [x["item_id"] for x in s["general"]["phases"]["early"]] == [1]
+        fallback = stats.match_suggestion(general, matchup, [77], items)  # ingen data mot fienden
+        assert not fallback["against"] and fallback["build"] == fallback["general"]
+        assert not stats.match_suggestion(general, None, [], items)["against"]
+    finally:
+        stats.OPTIMAL_SIZES["early"] = old
+
+
+def test_typical_items_prefers_core_items():
+    items = {1: {"tier": 1}, 3: {"tier": 3}, 4: {"tier": 4}, 5: {"tier": 4}}
+    rows = [mstat(1, 7, 900, 9000, 100), mstat(3, 7, 50, 100, 900), mstat(4, 7, 300, 500, 1500),
+            mstat(5, 8, 500, 900, 1500), mstat(42, 7, 9, 10, 1)]
+    assert [t["item_id"] for t in stats.typical_items(rows, 7, items)] == [4, 3], "tier 3+ före billiga items"
+    assert [t["item_id"] for t in stats.typical_items(rows, 9, items)] == []
+
+
+def test_match_helper_page():
+    setup_site()
+    with db.connect() as c:
+        c.execute("INSERT INTO heroes (hero_id, name) VALUES (2, 'Seven'), (3, 'Mo & Krill')")
+    add_items((900, "Kula", 1, "weapon", 500), (901, "Sköld", 1, "vitality", 500), (902, "Glas", 4, "spirit", 6200))
+    def item_stats(params):
+        if params.get("bucket") == "enemy_hero":
+            assert params["hero_id"] == 1
+            return [mstat(901, 2, 700, 1000, 100), mstat(900, 2, 400, 1000, 100), mstat(902, 2, 500, 1000, 1500)]
+        if params.get("bucket") == "hero":
+            assert "hero_id" not in params
+            return [mstat(902, 2, 500, 1000, 1500), mstat(900, 3, 500, 1000, 100)]
+        return [stat(900, 600, 1000, 100), stat(901, 450, 1000, 120), stat(902, 500, 1000, 1500)]
+    client, calls, restore = match_site({deadlock_api.ITEM_STATS_PATH: item_stats})
+    try:
+        assert client.get("/matchhjalp").status_code == 200 and calls == [], "tom sida kostar inget"
+        url = "/matchhjalp?du=haze&fiende=seven&fiende=&fiende=okand&lag=mo-krill&lag=haze"
+        html = client.get(url).get_data(as_text=True)
+        assert "Haze mot 1 fiende" in html and "Mot laget" in html and "Kopiera build" in html
+        assert "Fienderna brukar köpa" in html and "Ditt lag brukar köpa" in html
+        assert len(calls) == 3
+        client.get(url)
+        assert len(calls) == 3, "allt cachat ett dygn"
+        plain = client.get("/matchhjalp?du=haze").get_data(as_text=True)
+        assert "Inga fiender valda" in plain and len(calls) == 3
+    finally:
+        restore()
+
+
+def test_build_commands():
+    setup_site()
+    add_items((900, "Kula", 1, "weapon", 500))
+    from cogs.builds import Builds, link_params
+    assert link_params("http://x:8000/build?hero=haze&e=900&namn=a+b") == {"hero": "haze", "e": "900", "namn": "a b"}
+    cog = Builds.__new__(Builds)
+    cog.bot = MagicMock()
+    cog.bot.api = FakeAPI({deadlock_api.HEROES_PATH: [{"id": 1, "name": "Haze"}]})
+    i = interaction(ALVA)
+    asyncio.run(Builds.save.callback(cog, i, "http://x:8000/build?hero=haze&e=900", "Glaskanon"))
+    assert "Sparat: **Glaskanon**" in sent_text(i.response.send_message)
+    i = interaction(ALVA)
+    asyncio.run(Builds.save.callback(cog, i, "http://x:8000/build?hero=haze", None))
+    assert i.response.send_message.call_args.kwargs.get("ephemeral") is True
+    i = interaction(BO)
+    asyncio.run(Builds.list_builds.callback(cog, i, "Haze", None))
+    assert "Glaskanon" in i.response.send_message.call_args.kwargs["embed"].description
+    build_id = stats.saved_builds()[0]["id"]
+    i = interaction(BO)
+    asyncio.run(Builds.delete.callback(cog, i, build_id))
+    assert "Andras builds" in sent_text(i.response.send_message) and stats.saved_builds()
+    i = interaction(ALVA)
+    asyncio.run(Builds.delete.callback(cog, i, build_id))
+    assert stats.saved_builds() == []
+
+
 def test_resolve_account_handles_vanity_links():
     class Steam:
         asked = []

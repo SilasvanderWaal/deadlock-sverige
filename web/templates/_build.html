@@ -1,0 +1,55 @@
+{# Delade delar av build-sidorna: faserna med items, och knapparna. #}
+{% from "_macros.html" import item_icon, souls with context %}
+
+{% macro phases(b, stats=false) %}
+  <div class="build-phases">
+    {% for p in b.phases if p["items"] %}
+      <section class="panel build-phase">
+        <header class="panel__head">
+          <h2>{{ p.title }}</h2>
+          <p class="muted">{{ souls(p.cost) }} souls · totalt {{ souls(p.total) }}</p>
+        </header>
+        <ol class="build-items">
+          {% for it in p["items"] %}
+            <li class="build-items__row">
+              {{ item_icon(it, 40) }}
+              <span class="build-items__name">{{ it.name }}{% if it.new %} <span class="badge" title="Finns inte i det allmänna optimala buildet">Mot laget</span>{% endif %}</span>
+              {% if stats and it.winrate is defined %}
+                <span class="build-items__stat" title="Winrate och skillnad mot snittet för items i samma tier">
+                  {{ "%.0f"|format(100 * it.winrate) }} %
+                  <span class="{{ 'up' if it.edge >= 0 else 'down' }}">{{ "%+.1f"|format(100 * it.edge) }}</span>
+                </span>
+                <span class="build-items__meta muted">{{ souls(it.cost) }} · köps {{ it.buy_time_s|clock }} · {{ "{:,}".format(it.matches).replace(",", " ") }} matcher</span>
+              {% else %}
+                <span class="build-items__stat muted">{{ souls(it.cost) }}</span>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ol>
+      </section>
+    {% endfor %}
+  </div>
+{% endmacro %}
+
+{% macro summary(b) %}
+  <section class="tiles tiles--compact" aria-label="Sammanfattning">
+    <div class="tile"><span class="tile__label">Items</span><span class="tile__value">{{ b.count }}</span></div>
+    <div class="tile"><span class="tile__label">Kostnad</span><span class="tile__value">{{ souls(b.cost) }}</span><span class="tile__note">souls</span></div>
+    {% for label, n in b.slots %}
+      <div class="tile tile--{{ label|lower }}"><span class="tile__label">{{ label }}</span><span class="tile__value">{{ n }}</span></div>
+    {% endfor %}
+  </section>
+{% endmacro %}
+
+{% macro actions(b) %}
+  <div class="build-actions">
+    {% if b.code %}
+      <button class="copy-build" type="button" data-code="{{ b.code }}"
+              title="Klistra in i Deadlock: Heroes → Build Editor → Create Build → Paste">Kopiera build</button>
+    {% endif %}
+    <a class="button-link" href="{{ url_for('builder', **b.params) }}">Öppna i byggaren</a>
+  </div>
+  {% if b.code %}
+    <p class="muted board__note">Kopiera build och klistra in i spelet: Heroes → Build Editor → Create Build → Paste.</p>
+  {% endif %}
+{% endmacro %}

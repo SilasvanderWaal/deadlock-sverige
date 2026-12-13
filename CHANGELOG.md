@@ -4,6 +4,14 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
+## 2026-12-13: Builds
+
+- Ny sida **Builds** på hemsidan. Gör ett eget build i byggaren, tryck på **Kopiera build** och klistra in det i spelet. Nu finns det ingen ursäkt för att köpa samma tre items varje match.
+- **Optimal build** för varje hero: de items som vinner mest jämfört med andra items i samma tier, ur alla matcher i Deadlock API, med val av rankspann. Statistiken kan tyvärr inte spela åt dig.
+- **/build-spara** sparar ett build från byggaren med ditt namn på. **/builds** visar vad folk har sparat, och **/build-ta-bort** tar bort dina egna när du inser vad du gjort.
+- Sidan **Items** visar allt i shoppen, per slot och tier.
+- **Matchhjälpen** för telefonen mitt i matchen: fyll i din hero och fienderna, så får du ett build som vinner mot just dem, plus vad fienderna och ditt lag brukar köpa. Funkar bäst medan du väntar på respawn, vilket du gör ofta.
+
 ## 2026-12-13: Mot oss, en match i taget
 
 - På en motståndares sida på hemsidan står varje match nu en gång, med alla ni som var med, i stället för en rad per person. Fyra av er som förlorade mot samma Haze blir en förlust, inte fyra.

@@ -1767,3 +1767,270 @@ def player_summary(data: dict, members: dict[int, object], recent: int = 10) -> 
         "recent": [{**m, "our_match": m["match_id"] in ours} for m in matches[:recent]],
         "against": side(against), "with": side(together),
     }
+
+
+# --- builds: optimal build ur global itemstatistik, och medlemmarnas sparade builds ----------------------------
+
+def hero_slug(name: str) -> str:
+    """"Mo & Krill" -> "mo-krill": heroes adresseras med namn på hemsidan och i build-länkar, inte med API:ets ID."""
+    return re.sub(r"[^0-9a-zåäö]+", "-", name.lower()).strip("-")
+
+
+# Rankspann för optimal build: (etikett, min_average_badge, max_average_badge), badge = tier·10 + division.
+RANK_BRACKETS = {
+    "alla": ("Alla ranker", None, None),
+    "låg": ("Initiate–Ritualist", 11, 66),
+    "mellan": ("Emissary–Phantom", 71, 96),
+    "hög": ("Ascendant–Eternus", 101, 116),
+}
+ITEM_STATS_MAX_AGE = 86400   # global statistik rör sig långsamt: ett anrop per hero och rankspann och dygn räcker
+BUILD_PHASES = ("early", "mid", "late")
+PHASE_LIMITS = (600, 1200)   # snittköptid i sekunder: före 10 min early, före 20 min mid, annars late
+OPTIMAL_SIZES = {"early": 6, "mid": 5, "late": 5}
+OPTIMAL_PRIOR = 200          # matcher: små urval dras mot tierns snitt, så att 12 matcher med 80 % inte vinner
+OPTIMAL_MIN_MATCHES = 50
+OPTIMAL_MIN_SHARE = 0.10     # minst en tiondel så populär som tierns mest köpta item
+BUILD_MAX_ITEMS = 20         # per fas
+MAX_BUILDS_PER_MEMBER = 25
+
+
+def cached_item_stats(hero_id: int, bracket: str, now: int | None = None) -> list[dict] | None:
+    """Itemstatistiken om den hämtats senaste dygnet, annars None."""
+    now = now or int(time.time())
+    with db.connect() as c:
+        row = c.execute(
+            "SELECT data FROM item_stats_cache WHERE hero_id = ? AND bracket = ? AND fetched_at > ?",
+            (hero_id, bracket, now - ITEM_STATS_MAX_AGE),
+        ).fetchone()
+    return json.loads(row["data"]) if row else None
+
+
+async def fetch_item_stats(api, hero_id: int, bracket: str, now: int | None = None) -> list[dict]:
+    """Hämtar och cachar global itemstatistik för en hero och ett rankspann (ett anrop)."""
+    _, low, high = RANK_BRACKETS[bracket]
+    rows = await api.item_stats(hero_id, low, high)
+    with db.connect() as c:
+        c.execute(
+            "INSERT INTO item_stats_cache (hero_id, bracket, data, fetched_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(hero_id, bracket) DO UPDATE SET data = excluded.data, fetched_at = excluded.fetched_at",
+            (hero_id, bracket, json.dumps(rows), now or int(time.time())),
+        )
+    return rows
+
+
+def _phase(buy_time_s: float) -> str:
+    return "early" if buy_time_s < PHASE_LIMITS[0] else "mid" if buy_time_s < PHASE_LIMITS[1] else "late"
+
+
+def optimal_build(rows: list[dict], items: dict[int, dict]) -> dict:
+    """Bästa items per fas ur global itemstatistik för en hero.
+
+    Winrate jämförs inom samma tier: dyra items köps av lag som redan vinner, så en rå winrate gör alltid late game-items
+    till de "bästa". Små urval dras mot tierns snitt (OPTIMAL_PRIOR), och nischade köp (under OPTIMAL_MIN_SHARE av tierns
+    mest köpta) räknas inte. Fasen bestäms av snittköptiden, och ordningen i fasen av köptiden.
+    {phases: {early|mid|late: [{item_id, matches, winrate, edge, buy_time_s}]}, matches, considered}
+    """
+    rows = [r for r in rows if r["item_id"] in items and r["matches"] > 0]
+    tiers: dict = {}
+    for r in rows:
+        t = tiers.setdefault(items[r["item_id"]].get("tier") or 0, {"wins": 0, "matches": 0, "top": 0})
+        t["wins"] += r["wins"]
+        t["matches"] += r["matches"]
+        t["top"] = max(t["top"], r["matches"])
+    scored = []
+    for r in rows:
+        t = tiers[items[r["item_id"]].get("tier") or 0]
+        base = t["wins"] / t["matches"]
+        if r["matches"] < OPTIMAL_MIN_MATCHES or r["matches"] < OPTIMAL_MIN_SHARE * t["top"]:
+            continue
+        shrunk = (r["wins"] + OPTIMAL_PRIOR * base) / (r["matches"] + OPTIMAL_PRIOR)
+        scored.append({"item_id": r["item_id"], "matches": r["matches"], "winrate": r["wins"] / r["matches"],
+                       "edge": shrunk - base, "buy_time_s": r["avg_buy_time_s"]})
+    phases = {}
+    for key in BUILD_PHASES:
+        pool = sorted((s for s in scored if _phase(s["buy_time_s"]) == key), key=lambda s: (-s["edge"], -s["matches"]))
+        phases[key] = sorted(pool[:OPTIMAL_SIZES[key]], key=lambda s: s["buy_time_s"])
+    return {"phases": phases, "matches": max((r["matches"] for r in rows), default=0), "considered": len(scored)}
+
+
+class BuildError(ValueError):
+    """Ogiltigt build. Meddelandet visas för användaren."""
+
+
+def _find_hero(value, heroes: dict[int, dict]) -> int | None:
+    value = str(value or "").strip()
+    if value.isdigit() and int(value) in heroes:
+        return int(value)
+    return next((hid for hid, h in heroes.items() if hero_slug(h["name"]) == hero_slug(value)), None) if value else None
+
+
+def parse_build(params, heroes: dict[int, dict], items: dict[int, dict]) -> dict:
+    """Ett build ur en build-länks parametrar: hero (namn eller ID), e/m/l (kommaseparerade item-ID per fas), namn.
+
+    Okända items hoppas över, dubbletter i en fas tas bort. {hero_id, name, phases: {early, mid, late}}
+    """
+    hero_id = _find_hero(params.get("hero"), heroes)
+    if hero_id is None:
+        raise BuildError("Länken saknar en hero som finns.")
+    phases = {}
+    for key, short in zip(BUILD_PHASES, ("e", "m", "l")):
+        ids = []
+        for part in str(params.get(short) or "").split(","):
+            part = part.strip()
+            if part.isdigit() and int(part) in items and int(part) not in ids:
+                ids.append(int(part))
+        phases[key] = ids[:BUILD_MAX_ITEMS]
+    if not any(phases.values()):
+        raise BuildError("Buildet har inga items. Ett tomt build är också ett val, men inte ett vi sparar.")
+    name = " ".join(str(params.get("namn") or "").split())[:60] or f"{heroes[hero_id]['name']}-build"
+    return {"hero_id": hero_id, "name": name, "phases": phases}
+
+
+def build_params(build: dict, heroes: dict[int, dict]) -> dict:
+    """Parametrarna till en build-länk (omvändningen av parse_build)."""
+    out = {"hero": hero_slug(heroes[build["hero_id"]]["name"]) if build["hero_id"] in heroes else build["hero_id"]}
+    for key, short in zip(BUILD_PHASES, ("e", "m", "l")):
+        if build["phases"].get(key):
+            out[short] = ",".join(str(i) for i in build["phases"][key])
+    out["namn"] = build["name"]
+    return out
+
+
+def save_build(discord_id: int, build: dict, now: int | None = None) -> int:
+    with db.connect() as c:
+        if c.execute("SELECT COUNT(*) FROM builds WHERE discord_id = ?", (discord_id,)).fetchone()[0] >= MAX_BUILDS_PER_MEMBER:
+            raise BuildError(f"Du har redan {MAX_BUILDS_PER_MEMBER} sparade builds. Ta bort något med /build ta-bort först.")
+        return c.execute(
+            "INSERT INTO builds (discord_id, hero_id, name, items, created_at) VALUES (?, ?, ?, ?, ?)",
+            (discord_id, build["hero_id"], build["name"], json.dumps(build["phases"]), now or int(time.time())),
+        ).lastrowid
+
+
+def _build_row(r) -> dict:
+    return {"id": r["id"], "discord_id": r["discord_id"], "hero_id": r["hero_id"], "name": r["name"],
+            "phases": json.loads(r["items"]), "created_at": r["created_at"]}
+
+
+def saved_builds(hero_id: int | None = None, discord_id: int | None = None) -> list[dict]:
+    """Sparade builds, nyast först. För Discord: avslöjar vem som sparade (discord_id)."""
+    where, args = [], []
+    if hero_id is not None:
+        where.append("hero_id = ?"), args.append(hero_id)
+    if discord_id is not None:
+        where.append("discord_id = ?"), args.append(discord_id)
+    sql = "SELECT * FROM builds" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY created_at DESC, id DESC"
+    with db.connect() as c:
+        return [_build_row(r) for r in c.execute(sql, args)]
+
+
+def delete_build(build_id: int, discord_id: int) -> bool:
+    """Tar bort ett eget build. False om det inte finns eller är någon annans."""
+    with db.connect() as c:
+        return c.execute("DELETE FROM builds WHERE id = ? AND discord_id = ?", (build_id, discord_id)).rowcount > 0
+
+
+def _site_build(b: dict, authors: dict[int, str]) -> dict:
+    """Utan discord_id: hemsidan visar namnet bara för offentliga medlemmar, andra blir "en medlem"."""
+    return {k: v for k, v in b.items() if k != "discord_id"} | {"author": authors.get(b["discord_id"])}
+
+
+def _public_authors() -> dict[int, str]:
+    with db.connect() as c:
+        return {r["discord_id"]: r["display_name"] for r in c.execute(
+            "SELECT discord_id, display_name FROM members WHERE public_stats = 1 AND display_name IS NOT NULL"
+        )}
+
+
+def site_builds(hero_id: int | None = None) -> list[dict]:
+    authors = _public_authors()
+    return [_site_build(b, authors) for b in saved_builds(hero_id)]
+
+
+def site_build(build_id: int) -> dict | None:
+    with db.connect() as c:
+        row = c.execute("SELECT * FROM builds WHERE id = ?", (build_id,)).fetchone()
+    return _site_build(_build_row(row), _public_authors()) if row else None
+
+
+# --- matchhjälpen: build mot just de här fienderna, och vad varje hero brukar köpa ------------------------------
+
+TEAM_SIZE = 6
+TYPICAL_ITEMS = 5
+
+
+def _cached_analytics(key: str, now: int | None = None) -> list[dict] | None:
+    now = now or int(time.time())
+    with db.connect() as c:
+        row = c.execute("SELECT data FROM analytics_cache WHERE key = ? AND fetched_at > ?",
+                        (key, now - ITEM_STATS_MAX_AGE)).fetchone()
+    return json.loads(row["data"]) if row else None
+
+
+def _store_analytics(key: str, rows: list[dict], now: int | None = None) -> list[dict]:
+    with db.connect() as c:
+        c.execute("INSERT INTO analytics_cache (key, data, fetched_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET "
+                  "data = excluded.data, fetched_at = excluded.fetched_at", (key, json.dumps(rows), now or int(time.time())))
+    return rows
+
+
+async def matchup_item_stats(api, hero_id: int, bracket: str, now: int | None = None) -> list[dict]:
+    """Itemstatistik för heroen per fiendehero (bucket = fiendens hero_id). Ett anrop per hero och rankspann och dygn."""
+    key = f"matchup:{hero_id}:{bracket}"
+    cached = _cached_analytics(key, now)
+    if cached is not None:
+        return cached
+    _, low, high = RANK_BRACKETS[bracket]
+    return _store_analytics(key, await api.item_stats(hero_id, low, high, bucket="enemy_hero"), now)
+
+
+async def typical_item_stats(api, bracket: str, now: int | None = None) -> list[dict]:
+    """Itemstatistik per köpande hero (bucket = hero_id), för alla heroes i ett anrop per rankspann och dygn."""
+    key = f"typical:{bracket}"
+    cached = _cached_analytics(key, now)
+    if cached is not None:
+        return cached
+    _, low, high = RANK_BRACKETS[bracket]
+    return _store_analytics(key, await api.item_stats(None, low, high, bucket="hero"), now)
+
+
+def lineup_rows(matchup_rows: list[dict], enemy_ids: list[int]) -> list[dict]:
+    """Slår ihop raderna mot de valda fienderna till en rad per item (samma form som item_stats utan bucket).
+
+    Ett köp räknas en gång per fiende i laget, så fler fiender väger tyngre: det är meningen, buildet ska mot hela laget.
+    """
+    wanted = set(enemy_ids)
+    out: dict[int, dict] = {}
+    for r in matchup_rows:
+        if r.get("bucket") not in wanted:
+            continue
+        o = out.setdefault(r["item_id"], {"item_id": r["item_id"], "wins": 0, "losses": 0, "matches": 0, "_t": 0.0})
+        o["wins"] += r["wins"]
+        o["losses"] += r["losses"]
+        o["matches"] += r["matches"]
+        o["_t"] += r["avg_buy_time_s"] * r["matches"]
+    return [{k: v for k, v in o.items() if k != "_t"} | {"avg_buy_time_s": o["_t"] / o["matches"] if o["matches"] else 0}
+            for o in out.values()]
+
+
+def typical_items(rows: list[dict], hero_id: int, items: dict[int, dict], limit: int = TYPICAL_ITEMS) -> list[dict]:
+    """Vad heroen brukar köpa: de mest köpta items från tier 3 och uppåt (det som formar buildet), annars alla."""
+    mine = [r for r in rows if r.get("bucket") == hero_id and r["item_id"] in items and r["matches"] > 0]
+    core = [r for r in mine if (items[r["item_id"]].get("tier") or 0) >= 3] or mine
+    return [{"item_id": r["item_id"], "matches": r["matches"], "winrate": r["wins"] / r["matches"]}
+            for r in sorted(core, key=lambda r: -r["matches"])[:limit]]
+
+
+def match_suggestion(general_rows: list[dict], matchup_rows: list[dict] | None, enemy_ids: list[int],
+                     items: dict[int, dict]) -> dict:
+    """Build för matchen: optimal build räknat på matcher mot de valda fienderna, med det allmänna som jämförelse.
+
+    {build, general, new: {item_id} som bara finns i matchens build, against: bool (räknat mot fienderna)}
+    """
+    general = optimal_build(general_rows, items)
+    rows = lineup_rows(matchup_rows or [], enemy_ids) if enemy_ids else []
+    build = optimal_build(rows, items) if rows else None
+    if build is None or not any(build["phases"].values()):
+        return {"build": general, "general": general, "new": set(), "against": False}
+    before = {s["item_id"] for p in general["phases"].values() for s in p}
+    now = {s["item_id"] for p in build["phases"].values() for s in p}
+    return {"build": build, "general": general, "new": now - before, "against": True}

@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% from "_macros.html" import item_icon, souls with context %}
+{% block title %}Byggaren{% endblock %}
+{% block content %}
+<section class="intro">
+  <p class="eyebrow">Byggaren</p>
+  <h1>Gör ett build</h1>
+  <p class="lede">Välj hero, tryck på items för att lägga dem i fasen du står i. Allt sparas i länken, så ingen
+    annan kan pilla på ditt build.</p>
+</section>
+
+<noscript><section class="panel empty"><p>Byggaren behöver JavaScript.</p></section></noscript>
+
+<form class="panel builder" id="builder" onsubmit="return false"
+      data-start='{{ (start.phases if start else {})|tojson }}' data-slugs='{{ slugs|tojson }}'>
+  <div class="builder__head">
+    <label>Hero
+      <select name="hero" required>
+        <option value="">Välj hero</option>
+        {% for h in heroes %}<option value="{{ h.hero_id }}" {% if hero_id == h.hero_id %}selected{% endif %}>{{ h.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Namn
+      <input name="namn" maxlength="60" placeholder="Till exempel: glaskanon" value="{{ start.name if start else '' }}">
+    </label>
+  </div>
+
+  <div class="builder__phases" role="group" aria-label="Faser">
+    {% for key, title in (("early", "Early game"), ("mid", "Mid game"), ("late", "Late game")) %}
+      <section class="builder__phase" data-phase="{{ key }}">
+        <button class="builder__phase-head" type="button" data-select="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">
+          <span>{{ title }}</span> <span class="muted builder__cost" data-cost="{{ key }}">0</span>
+        </button>
+        <ol class="builder__list" data-list="{{ key }}"></ol>
+      </section>
+    {% endfor %}
+  </div>
+
+  <div class="build-actions">
+    <a class="button-link" id="review" href="{{ url_for('build_link') }}" aria-disabled="true">Granska, kopiera och spara</a>
+    <button class="copy-build" type="button" id="clear">Rensa</button>
+    <span class="muted" id="status" role="status"></span>
+  </div>
+
+  <div class="builder__filters">
+    <div class="tabs builder__slots" role="group" aria-label="Slot">
+      {% for key, label in (("", "Alla"), ("weapon", "Weapon"), ("vitality", "Vitality"), ("spirit", "Spirit")) %}
+        <button type="button" data-filter="{{ key }}" aria-pressed="{{ 'true' if not key else 'false' }}">{{ label }}</button>
+      {% endfor %}
+    </div>
+    <label class="sr-only" for="search">Sök item</label>
+    <input id="search" type="search" placeholder="Sök item">
+  </div>
+
+  {% for g in groups %}
+    {% for t in g.tiers %}
+      <div class="builder__tier" data-group="{{ g.slot }}">
+        <h3 class="item-tier">{{ g.label }} · tier {{ t.tier }}</h3>
+        <ul class="item-grid item-grid--pick">
+          {% for it in t["items"] %}
+            <li><button type="button" class="item-card item-pick" data-id="{{ it.item_id }}"
+                        data-name="{{ it.name }}" data-cost="{{ it.cost or 0 }}">
+              {{ item_icon(it, 36) }}
+              <span class="item-card__name">{{ it.name }}</span>
+              <span class="item-card__cost muted">{{ souls(it.cost) }}</span>
+            </button></li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endfor %}
+  {% endfor %}
+</form>
+
+<script>
+(() => {
+  const form = document.getElementById("builder");
+  const slugs = JSON.parse(form.dataset.slugs);
+  const phases = { early: [], mid: [], late: [] };
+  Object.assign(phases, JSON.parse(form.dataset.start || "{}"));
+  const items = {};
+  form.querySelectorAll(".item-pick").forEach((b) => { items[b.dataset.id] = b; });
+  let active = "early";
+  const short = { early: "e", mid: "m", late: "l" };
+
+  function params() {
+    const p = new URLSearchParams();
+    const hero = form.hero.value;
+    if (hero) p.set("hero", slugs[hero] || hero);
+    for (const key of Object.keys(phases)) if (phases[key].length) p.set(short[key], phases[key].join(","));
+    if (form.namn.value.trim()) p.set("namn", form.namn.value.trim());
+    return p;
+  }
+
+  function render() {
+    for (const key of Object.keys(phases)) {
+      const list = form.querySelector(`[data-list="${key}"]`);
+      list.replaceChildren(...phases[key].map((id) => {
+        const src = items[id];
+        const li = document.createElement("li");
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "builder__chosen";
+        b.title = `Ta bort ${src.dataset.name}`;
+        b.append(src.querySelector(".item-icon").cloneNode(true), src.dataset.name);
+        b.addEventListener("click", () => { phases[key] = phases[key].filter((x) => x !== id); render(); });
+        li.append(b);
+        return li;
+      }));
+      const cost = phases[key].reduce((sum, id) => sum + Number(items[id].dataset.cost), 0);
+      form.querySelector(`[data-cost="${key}"]`).textContent = `${phases[key].length} items · ${cost.toLocaleString("sv-SE")} souls`;
+      form.querySelector(`[data-select="${key}"]`).setAttribute("aria-pressed", key === active ? "true" : "false");
+    }
+    const p = params();
+    const ready = form.hero.value && Object.values(phases).some((ids) => ids.length);
+    const review = document.getElementById("review");
+    review.href = `${review.pathname}?${p}`;
+    review.setAttribute("aria-disabled", ready ? "false" : "true");
+    document.getElementById("status").textContent = ready ? "" : (form.hero.value ? "Lägg till items." : "Välj hero först.");
+    history.replaceState(null, "", `?${p}`);
+  }
+
+  form.querySelectorAll(".item-pick").forEach((b) => b.addEventListener("click", () => {
+    const id = b.dataset.id;
+    if (!phases[active].includes(id) && phases[active].length < 20) phases[active].push(id);
+    render();
+  }));
+  form.querySelectorAll("[data-select]").forEach((b) => b.addEventListener("click", () => { active = b.dataset.select; render(); }));
+  form.querySelectorAll("[data-filter]").forEach((b) => b.addEventListener("click", () => {
+    form.querySelectorAll("[data-filter]").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+    form.querySelectorAll(".builder__tier").forEach((t) => { t.hidden = b.dataset.filter && t.dataset.group !== b.dataset.filter; });
+  }));
+  document.getElementById("search").addEventListener("input", (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    form.querySelectorAll(".item-pick").forEach((b) => { b.parentElement.hidden = q && !b.dataset.name.toLowerCase().includes(q); });
+  });
+  document.getElementById("review").addEventListener("click", (e) => {
+    if (e.currentTarget.getAttribute("aria-disabled") === "true") e.preventDefault();
+  });
+  document.getElementById("clear").addEventListener("click", () => { for (const k in phases) phases[k] = []; render(); });
+  form.hero.addEventListener("change", render);
+  form.namn.addEventListener("input", render);
+  for (const k in phases) phases[k] = phases[k].map(String).filter((id) => items[id]);
+  render();
+})();
+</script>
+{% endblock %}

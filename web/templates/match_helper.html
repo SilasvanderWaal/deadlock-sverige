@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% from "_macros.html" import hero_chip, item_icon with context %}
+{% import "_build.html" as build with context %}
+{% block title %}Matchhjälpen{% endblock %}
+{% macro hero_select(name, chosen, label, blank) %}
+  <label class="helper__pick">
+    <span class="sr-only">{{ label }}</span>
+    <select name="{{ name }}">
+      <option value="">{{ blank }}</option>
+      {% for h in heroes %}<option value="{{ h.slug }}" {% if chosen == h.hero_id %}selected{% endif %}>{{ h.name }}</option>{% endfor %}
+    </select>
+  </label>
+{% endmacro %}
+{% macro typical_row(h) %}
+  <li class="typical">
+    {{ hero_chip(h) }}
+    <span class="typical__items">
+      {% for it in typical.get(h, []) %}
+        <span title="{{ it.name }}: {{ '{:,}'.format(it.matches).replace(',', ' ') }} matcher, {{ '%.0f'|format(100 * it.winrate) }} %">{{ item_icon(it, 28) }}</span>
+      {% else %}<span class="muted">Ingen data</span>{% endfor %}
+    </span>
+  </li>
+{% endmacro %}
+{% block content %}
+<section class="intro">
+  <p class="eyebrow">Matchhjälpen</p>
+  <h1>Vad ska jag köpa?</h1>
+  <p class="lede">Fyll i din hero och fienderna, så räknar vi ut vad som vinner mot just dem. Tar tio sekunder,
+    vilket är ungefär hur länge du överlever ändå.</p>
+</section>
+
+<form class="panel helper" action="{{ url_for('match_helper') }}#forslag" method="get">
+  <fieldset class="helper__group">
+    <legend>Du</legend>
+    {{ hero_select("du", me, "Din hero", "Välj din hero") }}
+  </fieldset>
+  <fieldset class="helper__group">
+    <legend>Fiender</legend>
+    <div class="helper__grid">
+      {% for i in range(team_size) %}{{ hero_select("fiende", enemies[i] if i < enemies|length else none, "Fiende " ~ (i + 1), "Fiende " ~ (i + 1)) }}{% endfor %}
+    </div>
+  </fieldset>
+  <fieldset class="helper__group">
+    <legend>Ditt lag <span class="muted">(valfritt)</span></legend>
+    <div class="helper__grid">
+      {% for i in range(team_size - 1) %}{{ hero_select("lag", team[i] if i < team|length else none, "Lagkamrat " ~ (i + 1), "Lagkamrat " ~ (i + 1)) }}{% endfor %}
+    </div>
+  </fieldset>
+  <div class="helper__foot">
+    <label>Rank
+      <select name="rank">
+        {% for key, (label, _, _) in brackets.items() %}<option value="{{ key }}" {% if key == bracket %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <button class="button-link" type="submit">Föreslå build</button>
+    <a class="muted" href="{{ url_for('match_helper') }}">Rensa</a>
+  </div>
+</form>
+
+<div id="forslag">
+{% if me %}
+  {% if problem == "error" %}
+    <section class="panel empty">
+      <h2>Deadlock API svarade inte</h2>
+      <p>Statistiken kunde inte hämtas just nu. Testa igen om en stund, eller köp det du brukar och hoppas.</p>
+    </section>
+  {% elif problem == "empty" %}
+    <section class="panel empty">
+      <h2>För lite data</h2>
+      <p>Inte tillräckligt många matcher med {{ hero(me).name }} i det här rankspannet. Testa "Alla ranker".</p>
+    </section>
+  {% else %}
+    <section class="panel helper__result">
+      <header class="panel__head">
+        <h2>{{ hero(me).name }}{% if result.against %} mot {{ enemies|length }} {{ "fiende" if enemies|length == 1 else "fiender" }}{% endif %}</h2>
+        <p class="muted">
+          {% if result.against %}Räknat på matcher där {{ hero(me).name }} mötte någon av dem.
+            {% if result.new %}{{ result.new|length }} {{ "item" if result.new|length == 1 else "items" }} skiljer sig från det allmänna buildet.{% else %}Samma items som det allmänna buildet: laget kräver inget särskilt.{% endif %}
+          {% elif enemies %}För lite data mot de här fienderna, så det här är det allmänna optimala buildet.
+          {% else %}Inga fiender valda, så det här är det allmänna optimala buildet.{% endif %}
+        </p>
+      </header>
+      {{ build.actions(b) }}
+    </section>
+    {{ build.phases(b, stats=true) }}
+
+    {% if enemies or team %}
+      <div class="columns columns--even helper__typical">
+        {% if enemies %}
+          <section class="panel">
+            <header class="panel__head"><h2>Fienderna brukar köpa</h2></header>
+            <ul class="typical-list">{% for h in enemies %}{{ typical_row(h) }}{% endfor %}</ul>
+          </section>
+        {% endif %}
+        {% if team %}
+          <section class="panel">
+            <header class="panel__head"><h2>Ditt lag brukar köpa</h2></header>
+            <ul class="typical-list">{% for h in team %}{{ typical_row(h) }}{% endfor %}</ul>
+          </section>
+        {% endif %}
+      </div>
+    {% endif %}
+    <p class="muted board__note">
+      Buildet väljs som optimal build, men bara ur matcher där din hero mötte de valda fienderna: winrate jämförs med
+      andra items i samma tier, små urval dras mot snittet och sällsynta köp räknas inte. "Mot laget" betyder att
+      itemet inte finns i det allmänna buildet. Lagkamraterna ändrar inte förslaget, Deadlock API har ingen statistik
+      för vem man spelar med, men det kan vara bra att veta vad de brukar köpa (tier 3 och uppåt, mest köpta först).
+    </p>
+  {% endif %}
+{% endif %}
+</div>
+<script src="{{ url_for('static', filename='copy-build.js') }}"></script>
+{% endblock %}

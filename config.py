@@ -29,6 +29,8 @@ class Settings:
     achievements_channel_id: int | None = (
         int(os.environ["ACHIEVEMENTS_CHANNEL_ID"]) if os.getenv("ACHIEVEMENTS_CHANNEL_ID") else None
     )
+    # Valfritt: hemsidans adress som medlemmarna når den på (t.ex. http://192.168.1.20:8000). Ger länkar i /builds.
+    site_url: str | None = (os.getenv("SITE_URL") or "").rstrip("/") or None
     db_path: str = os.getenv("DB_PATH", "data/forbund.db")
     refresh_minutes: int = int(os.getenv("REFRESH_MINUTES", "60"))
 

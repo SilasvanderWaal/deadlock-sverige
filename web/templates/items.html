@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import item_icon, souls with context %}
+{% block title %}Items{% endblock %}
+{% block content %}
+<section class="intro intro--member">
+  <div>
+    <p class="eyebrow">{{ count }} items i shoppen</p>
+    <h1>Items</h1>
+    <p class="lede">Allt du kan köpa, per slot och tier. Billigast först, för den som inte har råd.</p>
+  </div>
+  <a class="button-link" href="{{ url_for('builder') }}">Gör ett build</a>
+</section>
+
+{% if not count %}
+  <section class="panel empty">
+    <h2>Inga items än</h2>
+    <p>Item-katalogen har inte hämtats från Deadlock API. Ladda om sidan om en stund.</p>
+  </section>
+{% endif %}
+
+{% for g in groups if g.tiers %}
+  <section class="panel item-group item-group--{{ g.slot }}">
+    <header class="panel__head"><h2>{{ g.label }}</h2></header>
+    {% for t in g.tiers %}
+      <h3 class="item-tier">Tier {{ t.tier }}</h3>
+      <ul class="item-grid">
+        {% for it in t["items"] %}
+          <li class="item-card">
+            {{ item_icon(it, 40) }}
+            <span class="item-card__name">{{ it.name }}</span>
+            <span class="item-card__cost muted">{{ souls(it.cost) }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endfor %}
+  </section>
+{% endfor %}
+{% endblock %}

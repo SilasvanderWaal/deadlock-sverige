@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "_macros.html" import hero_chip with context %}
+{% import "_build.html" as build with context %}
+{% block title %}{{ b.name if b else "Build" }}{% endblock %}
+{% block content %}
+{% if not b %}
+  <section class="panel empty">
+    <h2>Det där är inget build</h2>
+    <p>{{ problem }} Gör ett nytt i <a href="{{ url_for('builder') }}">byggaren</a>.</p>
+  </section>
+{% else %}
+  {% set h = hero(b.hero_id) %}
+  <section class="intro intro--hero"{% if h.color %} style="--hero: {{ h.color }}"{% endif %}>
+    {{ hero_chip(b.hero_id, show_name=false, size=88) }}
+    <div>
+      <p class="eyebrow">
+        {% if saved %}Sparat av {{ saved.author or "en medlem" }} · {{ saved.created_at|rel_time }} · nummer {{ saved.id }}
+        {% else %}Build från länk, inte sparat{% endif %}
+      </p>
+      <h1>{{ b.name }}</h1>
+      <p class="lede">{{ h.name }}</p>
+    </div>
+  </section>
+
+  {{ build.summary(b) }}
+  {{ build.actions(b) }}
+  {{ build.phases(b) }}
+
+  {% if share %}
+    <section class="panel">
+      <header class="panel__head"><h2>Spara det</h2></header>
+      <p>Hemsidan sparar inget själv. Kör det här i Discord, så hamnar buildet under
+        <a href="{{ url_for('builds') }}">Builds</a> med ditt namn på:</p>
+      <p class="command-line"><code>/build-spara länk:{{ share }}</code>
+        <button class="copy-build" type="button" data-code="/build-spara länk:{{ share }}">Kopiera</button></p>
+    </section>
+  {% endif %}
+{% endif %}
+<script src="{{ url_for('static', filename='copy-build.js') }}"></script>
+{% endblock %}

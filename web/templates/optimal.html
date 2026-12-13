@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import hero_chip with context %}
+{% import "_build.html" as build with context %}
+{% block title %}Optimal {{ info.name }}{% endblock %}
+{% block content %}
+<section class="intro intro--hero"{% if info.color %} style="--hero: {{ info.color }}"{% endif %}>
+  {{ hero_chip(info.hero_id, show_name=false, size=88) }}
+  <div>
+    <p class="eyebrow">Optimal build · {{ brackets[bracket][0] }} · senaste 30 dagarna</p>
+    <h1>{{ info.name }}</h1>
+    <p class="lede">Det som vinner mest, enligt alla matcher i Deadlock API. Statistiken kan inte spela åt dig.</p>
+  </div>
+</section>
+
+<nav class="tabs" aria-label="Rank">
+  {% for key, (label, _, _) in brackets.items() %}
+    <a href="{{ url_for('optimal', slug=request.view_args.slug, rank=key) }}" {% if key == bracket %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+
+{% if problem == "error" %}
+  <section class="panel empty">
+    <h2>Deadlock API svarade inte</h2>
+    <p>Statistiken kunde inte hämtas just nu. Ladda om sidan om en stund.</p>
+  </section>
+{% elif problem == "empty" %}
+  <section class="panel empty">
+    <h2>För lite data</h2>
+    <p>Inte tillräckligt många matcher med {{ info.name }} i det här rankspannet. Testa ett annat.</p>
+  </section>
+{% else %}
+  {{ build.summary(b) }}
+  {{ build.actions(b) }}
+  {{ build.phases(b, stats=true) }}
+  <p class="muted board__note">
+    Så väljs items: winrate jämförs med andra items i samma tier, eftersom dyra items köps av lag som redan vinner.
+    Siffran efter winraten är skillnaden mot tierns snitt i procentenheter. Items med få köp dras mot snittet
+    (som om de hade {{ prior }} matcher till med snittets winrate), och sällsynta köp räknas inte. Fasen kommer från
+    när items köps i snitt. {{ result.considered }} items var med i urvalet. Winrate är inte orsak och verkan: ett
+    item kan vinna för att bra spelare köper det. Uppdateras högst en gång per dygn.
+  </p>
+{% endif %}
+<script src="{{ url_for('static', filename='copy-build.js') }}"></script>
+{% endblock %}

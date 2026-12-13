@@ -136,6 +136,27 @@ CREATE TABLE IF NOT EXISTS items (
     cost    INTEGER,
     image   TEXT
 );
+CREATE TABLE IF NOT EXISTS item_stats_cache (
+    hero_id    INTEGER NOT NULL,     -- global itemstatistik per hero och rankspann (optimal build), högst en gång per dygn
+    bracket    TEXT NOT NULL,        -- stats.RANK_BRACKETS
+    data       TEXT NOT NULL,        -- JSON: DeadlockAPI.item_stats
+    fetched_at INTEGER NOT NULL,
+    PRIMARY KEY (hero_id, bracket)
+);
+CREATE TABLE IF NOT EXISTS analytics_cache (
+    key        TEXT PRIMARY KEY,     -- matchhjälpen: "matchup:<hero>:<rankspann>" och "typical:<rankspann>"
+    data       TEXT NOT NULL,        -- JSON: DeadlockAPI.item_stats med bucket
+    fetched_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS builds (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    discord_id INTEGER NOT NULL,     -- vem som sparade den (/build spara), den enda som kan ta bort den
+    hero_id    INTEGER NOT NULL,
+    name       TEXT NOT NULL,
+    items      TEXT NOT NULL,        -- JSON: {"early": [item_id], "mid": [...], "late": [...]}
+    created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_builds_hero ON builds (hero_id);
 CREATE TABLE IF NOT EXISTS player_cache (
     account_id INTEGER PRIMARY KEY,  -- spelaruppslag (/spelare på hemsidan och i Discord), för vem som helst
     data       TEXT NOT NULL,        -- JSON: {name, badge, matches: [matchhistorik som räknas]}

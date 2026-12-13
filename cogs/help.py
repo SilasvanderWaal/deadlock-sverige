@@ -16,6 +16,7 @@ SECTIONS = (
     ("Economy", "Kronor, bets och utmaningar"),
     ("Fun", "Skuld"),
     ("Patches", "Patch notes"),
+    ("Builds", "Builds"),
     ("MatchData", "Om matchdata"),
 )
 HIDDEN = {"Help", "Changelog", "Preview"}  # cogs utan kommandon eller bara med moderatorkommandon

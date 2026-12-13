@@ -38,6 +38,9 @@ METADATA_BULK_PATH = "/v1/matches/metadata"  # delar kvot med analytics (MB läs
 ROSTER_BATCH = 50  # matcher per anrop i match_rosters (~2,3 MB svar, ~50 MB kvot)
 SCOREBOARD_PATH = "/v1/analytics/scoreboards/players"  # ett mått per anrop (~2 MB av analytics-kvoten)
 ITEMS_PATH = "/v1/assets/items/by-type/upgrade"        # bara shop-items, inte abilities
+# Vinster, förluster och snittköptid per item för en hero (standard: normal, ranked+unranked, senaste 30 dagarna).
+# Parametrar och fält lästa ur API:ets källkod (api/src/routes/v1/analytics/item_stats.rs) 2026-12-13, inte provkört.
+ITEM_STATS_PATH = "/v1/analytics/item-stats"
 RANK_IMAGE_URL = BASE_URL + "/v1/assets/ranks/{tier}/{subrank}/image"  # publik PNG, går att länka direkt
 PATCHES_PATH = "/v2/patches"  # de ~30 senaste Steam-nyheterna: [{title, pub_date, link, content (HTML), ...}]
 
@@ -552,6 +555,32 @@ class DeadlockAPI:
             }
             for i in data
             if "id" in i and i.get("shopable", True)
+        ]
+
+    async def item_stats(self, hero_id: int | None, min_badge: int | None = None, max_badge: int | None = None,
+                         bucket: str | None = None) -> list[dict]:
+        """Global itemstatistik: [{item_id, wins, losses, matches, avg_buy_time_s}] (+ bucket om `bucket` anges).
+
+        Badge-gränserna filtrerar på matchens snittrank (båda lagen), samma kodning som `badge` (tier·10 + division).
+        bucket "enemy_hero" (kräver hero_id): en rad per item och hero i motståndarlaget, så att varje köp räknas en
+        gång per fiende. bucket "hero" utan hero_id: en rad per item och köpande hero.
+        """
+        params = {"hero_id": hero_id} if hero_id else {}
+        if bucket:
+            params["bucket"] = bucket
+        if min_badge:
+            params["min_average_badge"] = min_badge
+        if max_badge:
+            params["max_average_badge"] = max_badge
+        data = await self._get(ITEM_STATS_PATH, params)
+        return [
+            {
+                "item_id": int(r["item_id"]), "wins": int(r.get("wins") or 0), "losses": int(r.get("losses") or 0),
+                "matches": int(r.get("matches") or 0), "avg_buy_time_s": float(r.get("avg_buy_time_s") or 0),
+                **({"bucket": int(r.get("bucket") or 0)} if bucket else {}),
+            }
+            for r in data or []
+            if "item_id" in r
         ]
 
     async def match_rosters(self, match_ids: list[int]) -> dict[int, list[dict]]:
