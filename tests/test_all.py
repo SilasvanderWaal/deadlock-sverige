@@ -1722,6 +1722,37 @@ def test_build_commands():
     assert stats.saved_builds() == []
 
 
+def test_counters_command():
+    setup_site()
+    with db.connect() as c:
+        c.execute("INSERT INTO heroes (hero_id, name) VALUES (2, 'Seven')")
+    add_items((900, "Kula", 1, "weapon", 500), (901, "Sköld", 1, "vitality", 500), (902, "Glas", 4, "spirit", 6200))
+    def item_stats(params):
+        if params.get("bucket") == "enemy_hero":
+            return [mstat(901, 2, 7000, 10000, 100), mstat(900, 2, 4000, 10000, 100), mstat(902, 2, 500, 1000, 1500)]
+        return [stat(900, 600, 1000, 100), stat(901, 450, 1000, 120), stat(902, 500, 1000, 1500)]
+    from cogs.builds import Builds
+    cog = Builds.__new__(Builds)
+    cog.bot = MagicMock()
+    cog.bot.api = FakeAPI({deadlock_api.ITEM_STATS_PATH: item_stats})
+    i = interaction(ALVA)
+    asyncio.run(Builds.counters.callback(cog, i, "Haze", "Seven", None))
+    embed = i.followup.send.call_args.kwargs["embed"]
+    assert embed.title == "Counters mot Seven som Haze"
+    assert "**Sköld** +25 pp · 70 % mot Seven, 45 % annars · 10 000 matcher" in embed.description
+    assert "Kula" not in embed.description and "Glas" not in embed.description
+    assert len(cog.bot.api.calls) == 2
+    i = interaction(ALVA)
+    asyncio.run(Builds.counters.callback(cog, i, "Haze", "Seven", None))
+    assert len(cog.bot.api.calls) == 2, "cachat ett dygn, samma cache som hemsidan"
+    i = interaction(ALVA)
+    asyncio.run(Builds.counters.callback(cog, i, "Haze", "Okänd", None))
+    assert "Ingen hero heter Okänd" in sent_text(i.response.send_message) and len(cog.bot.api.calls) == 2
+    i = interaction(ALVA)
+    asyncio.run(Builds.counters.callback(cog, i, "Seven", "Haze", None))  # inga matchup-rader för Seven mot Haze
+    assert "Inget item sticker ut" in i.followup.send.call_args.kwargs["embed"].description
+
+
 def test_resolve_account_handles_vanity_links():
     class Steam:
         asked = []

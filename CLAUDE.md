@@ -112,6 +112,8 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   **Counters** (`stats.counter_items`, samma rader, inga nya anrop): per fiende de items vars winrate mot heroen
   överstiger itemets egen allmänna winrate mest (itemet jämförs med sig självt, inte med sin tier), krympt mot den
   allmänna med `OPTIMAL_PRIOR`, lägre popularitetsspärr än buildet (`COUNTER_MIN_SHARE`), minst `COUNTER_MIN_MATCHES`.
+  I Discord: `/counters hero fiende [rank]` (`cogs/builds.py`), samma beräkning och cache som Matchhjälpen
+  (`item_stats_cache` och `analytics_cache`), upp till `COUNTERS_LIMIT` = 5 items, länk till Matchhjälpen med `SITE_URL`.
 - `cogs/deep.py`: `/hero` (ur `matches`), `/utmärkelser` (ur tabellen `scoreboard`, som fylls av
   `stats.refresh_scoreboards` i det timvisa jobbet: `len(stats.AWARDS)` × 3 perioder anrop, ~2 MB analytics-kvot styck).
 - `cogs/help.py`: `/hjälp` och `/help` listar kommandoträdet grupperat per cog. En ny cog behöver en rubrik i

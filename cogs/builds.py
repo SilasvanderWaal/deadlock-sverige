@@ -5,6 +5,9 @@ länken, och /build-spara tar emot länken. Bara den som sparade ett build kan t
 """
 from urllib.parse import parse_qs, urlsplit
 
+import logging
+from urllib.parse import urlencode
+
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -15,6 +18,10 @@ from embeds import hero_label
 
 COLOR = 0xB8860B
 LIST_LIMIT = 15
+COUNTERS_LIMIT = 5   # fler än hemsidans tre: här finns plats, och man frågar om en enda fiende
+RANK_CHOICES = [app_commands.Choice(name=label, value=key) for key, (label, _, _) in stats.RANK_BRACKETS.items()]
+
+log = logging.getLogger(__name__)
 
 
 def link_params(link: str) -> dict:
@@ -30,6 +37,29 @@ def build_url(build_id: int) -> str | None:
 async def hero_autocomplete(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
     names = sorted(h["name"] for h in stats.hero_catalog().values())
     return [app_commands.Choice(name=n, value=n) for n in names if current.lower() in n.lower()][:25]
+
+
+def find_hero(name: str) -> int | None:
+    slug = stats.hero_slug(name)
+    return next((hid for hid, h in stats.hero_catalog().items() if stats.hero_slug(h["name"]) == slug), None)
+
+
+def helper_url(hero: str, enemy: str, bracket: str) -> str | None:
+    if not settings.site_url:
+        return None
+    query = {"du": stats.hero_slug(hero), "fiende": stats.hero_slug(enemy)} | ({"rank": bracket} if bracket != "alla" else {})
+    return f"{settings.site_url}/matchhjalp?{urlencode(query)}"
+
+
+def counters_text(found: list[dict], items: dict[int, dict], enemy: str) -> str:
+    """En rad per item: namn, hur mycket bättre det går mot fienden, och underlaget."""
+    lines = []
+    for i, it in enumerate(found, start=1):
+        name = discord.utils.escape_markdown(items[it["item_id"]]["name"])
+        matches = f"{it['matches']:,}".replace(",", " ")
+        lines.append(f"{i}. **{name}** +{100 * it['lift']:.0f} pp · {100 * it['winrate']:.0f} % mot {enemy}, "
+                     f"{100 * it['base']:.0f} % annars · {matches} matcher")
+    return "\n".join(lines)
 
 
 class Builds(commands.Cog):
@@ -86,6 +116,45 @@ class Builds(commands.Cog):
             lines.append(f"… och {len(builds) - LIST_LIMIT} till.")
         embed = discord.Embed(title="Sparade builds", description="\n".join(lines)[:4000], color=COLOR)
         await interaction.response.send_message(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+
+    @app_commands.command(name="counters", description="Items som går bättre än vanligt mot en viss fiende")
+    @app_commands.describe(hero="Heroen du spelar", fiende="Heroen du vill counter", rank="Rankspann (standard: alla)")
+    @app_commands.autocomplete(hero=hero_autocomplete, fiende=hero_autocomplete)
+    @app_commands.choices(rank=RANK_CHOICES)
+    async def counters(self, interaction: discord.Interaction, hero: str, fiende: str,
+                       rank: app_commands.Choice[str] | None = None):
+        me, enemy = find_hero(hero), find_hero(fiende)
+        missing = hero if me is None else fiende if enemy is None else None
+        if missing:
+            await interaction.response.send_message(f"Ingen hero heter {missing}.", ephemeral=True)
+            return
+        bracket = rank.value if rank else "alla"
+        await interaction.response.defer()
+        try:
+            general = stats.cached_item_stats(me, bracket) or await stats.fetch_item_stats(self.bot.api, me, bracket)
+            matchup = await stats.matchup_item_stats(self.bot.api, me, bracket)
+        except Exception:
+            log.exception("Counters misslyckades för %s mot %s", me, enemy)
+            await interaction.followup.send("Deadlock API svarar inte just nu. Försök igen om en stund.")
+            return
+        items = stats.item_catalog()
+        found = stats.counter_items(general, matchup, [enemy], items, limit=COUNTERS_LIMIT)
+        heroes = stats.hero_catalog()
+        mine, theirs = heroes[me]["name"], heroes[enemy]["name"]
+        label = stats.RANK_BRACKETS[bracket][0]
+        if found:
+            text = counters_text(found[0]["items"], items, theirs)
+        else:
+            text = (f"Inget item sticker ut för {mine} mot {theirs} ({label}). Antingen finns det för lite data, "
+                    f"eller så är det bara att spela bättre. Vi vet vilket det brukar vara.")
+        embed = discord.Embed(title=f"Counters mot {theirs} som {mine}", description=text, color=COLOR,
+                              url=helper_url(mine, theirs, bracket))
+        embed.set_footer(text=f"{label}. Jämfört med itemets egen winrate i alla {mine}-matcher, i procentenheter. "
+                              f"Statistik, inte facit.")
+        image = heroes[enemy].get("image")
+        if image:
+            embed.set_thumbnail(url=image)
+        await interaction.followup.send(embed=embed)
 
     @app_commands.command(name="build-ta-bort", description="Ta bort ett build du sparat")
     @app_commands.describe(nummer="Buildets nummer (står i /builds)")
