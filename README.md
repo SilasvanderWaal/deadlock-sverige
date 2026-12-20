@@ -173,8 +173,8 @@ Utan "måste finnas" måste alla ord i en sökning finnas i annonsens titel.
 | Nytt | vid eller under målpriset för nytt, eller lägsta priset på `PRICEWATCH_NEW_LOW_DAYS` dagar, i lager |
 
 Samma annons skickas aldrig två gånger till samma person om inte priset sjunker. Matchar två av ens bevakningar
-samma annons blir det ett DM. Knapparna i DM:et: **Dela i #fynd**, **Inte intresserad** (tystar annonsen) och
-**Pausa bevakning**. Har någon stängda DM postar boten en påminnelse en gång i reservkanalen.
+samma annons blir det ett DM. Knapparna i DM:et: **Dela i #fynd**, **Inte intresserad** (tystar annonsen),
+**Redigera** (samma ruta som `/bevaka redigera`, ifylld) och **Pausa bevakning**. Har någon stängda DM postar boten en påminnelse en gång i reservkanalen.
 
 **Produktsidor.** Bara https på Prisjakt, Inet, Komplett, Proshop, NetOnNet, Elgiganten och Webhallen godtas
 (listan står i `categories.json`), och omdirigeringar till andra adresser följs inte, eftersom boten kör i

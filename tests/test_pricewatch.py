@@ -572,10 +572,10 @@ async def test_pw_dm_embed_and_buttons():
     old = _settings(deals_channel_id=None)
     try:
         labels = [i.item.label for i in cog_module.deal_view(alert).children]
-        assert labels == ["Inte intresserad", "Pausa bevakning"]  # ingen #fynd-kanal, ingen delningsknapp
+        assert labels == ["Inte intresserad", "Redigera", "Pausa bevakning"]  # ingen #fynd-kanal, ingen delningsknapp
         _settings(deals_channel_id=999)
         view = cog_module.deal_view(alert)
-        assert [i.item.label for i in view.children] == ["Dela i #fynd", "Inte intresserad", "Pausa bevakning"]
+        assert [i.item.label for i in view.children] == ["Dela i #fynd", "Inte intresserad", "Redigera", "Pausa bevakning"]
         assert all(len(i.item.custom_id) <= 100 for i in view.children)
         assert isinstance(view.children[0], discord.ui.DynamicItem)
     finally:
@@ -681,3 +681,26 @@ async def test_pw_prisjakt_category_alerts():
     alerts = by_user(await e.run_products())
     assert [a.listing.price for a in alerts[ANNA]] == [5990] and [a.listing.price for a in alerts[BERTIL]] == [5990]
     assert "sänkt från 6 850 kr" in alerts[BERTIL][0].deals[0].reason
+
+
+async def test_pw_dm_edit_button_opens_prefilled_modal():
+    from cogs import pricewatch as cog_module
+    pw_reset()
+    w = add_watch(ANNA, "kringutrustning", "Mus", "superlight 2", terms="superlight, -trasig", targets="900",
+                  location="STOCKHOLM")
+    cog = cog_module.PriceWatch.__new__(cog_module.PriceWatch)
+    interaction = MagicMock()
+    interaction.user.id = ANNA
+    interaction.client.get_cog = MagicMock(return_value=cog)
+    interaction.response.send_modal = AsyncMock()
+    interaction.response.send_message = AsyncMock()
+    await cog_module.EditButton(w.id).callback(interaction)
+    modal = interaction.response.send_modal.await_args.args[0]
+    assert modal.existing.id == w.id and modal.category == "kringutrustning" and modal.location == "STOCKHOLM"
+    assert modal.queries.default == "superlight 2" and modal.terms.default == "superlight, -trasig"
+    assert modal.targets.default == "900"
+
+    interaction.user.id = BERTIL  # någon annans bevakning
+    interaction.response.send_modal.reset_mock()
+    await cog_module.EditButton(w.id).callback(interaction)
+    assert not interaction.response.send_modal.await_count and interaction.response.send_message.await_count == 1
