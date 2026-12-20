@@ -16,13 +16,15 @@ from datetime import datetime, timezone
 import httpx
 
 from . import store
-from .categories import CATEGORIES
+from .categories import CATEGORIES, DEFAULT_EXCLUDE
 from .deals import Context, evaluate
 from .fetchers import FetchError, blocket, make_client, product_page, tradera
-from .matching import watch_matches
+from .matching import matches, watch_matches
 from .models import Deal, Listing, Watch
 
 log = logging.getLogger(__name__)
+
+LIST_MAX_ALERTS = 3  # DM per användare och Prisjakt-kategorisida och omgång
 
 
 def normalize_query(q: str) -> str:
@@ -101,7 +103,7 @@ class Sources:
             category_id=category_id,
         )
 
-    async def product(self, url: str) -> Listing | None:
+    async def product(self, url: str) -> Listing | list[Listing] | None:
         return await product_page.fetch(self._client(), url)
 
     async def close(self) -> None:
@@ -203,7 +205,7 @@ class Engine:
             if not candidates:
                 continue
             cat = CATEGORIES.get(w.category)
-            matched = [l for l in candidates.values() if l.condition == "new" or watch_matches(l.title, w, cat)]
+            matched = [l for l in candidates.values() if self._matches(l, w, cat)]
             store.link_watch_listings(w.id, [l.key for l in matched])
             for l in matched:
                 alerted_price, muted, _ = store.alert_state(w.user_id, l.key)
@@ -221,6 +223,36 @@ class Engine:
                                 auction_alert_hours=self.auction_alert_hours)
                 if deal:
                     alerts.setdefault((w.user_id, l.key), Alert(w.user_id, l)).deals.append(deal)
+        return self._cap_lists(alerts)
+
+    @staticmethod
+    def _matches(l: Listing, w: Watch, cat) -> bool:
+        """Annonser matchas mot titeln. En produktsida är redan rätt produkt. Produkter från en kategorisida
+        filtreras bara på "måste finnas"/"uteslut" och de allmänna orden: listans filter gör resten, och sökorden
+        behöver inte stå i produktnamnet."""
+        if l.condition != "new":
+            return watch_matches(l.title, w, cat)
+        if l.extra.get("list_url"):
+            return matches(l.title, w.include, list(w.exclude) + list(DEFAULT_EXCLUDE))
+        return True
+
+    @staticmethod
+    def _cap_lists(alerts: dict[tuple[int, str], Alert]) -> list[Alert]:
+        """Högst LIST_MAX_ALERTS DM per (användare, kategorisida) och omgång, de billigaste.
+
+        Resten räknas som aviserade till dagens pris, så att en ny lista med högt målpris inte ger 44 DM. De kommer
+        tillbaka om priset sjunker.
+        """
+        groups: dict[tuple[int, str], list[Alert]] = {}
+        for a in alerts.values():
+            list_url = a.listing.extra.get("list_url")
+            if list_url:
+                groups.setdefault((a.user_id, list_url), []).append(a)
+        for group in groups.values():
+            group.sort(key=lambda a: a.listing.price or 0)
+            for a in group[LIST_MAX_ALERTS:]:
+                mark_sent(a)
+                del alerts[(a.user_id, a.listing.key)]
         return list(alerts.values())
 
 
@@ -229,8 +261,9 @@ def mark_sent(alert: Alert) -> None:
     store.mark_alerted(alert.user_id, alert.listing.key, alert.deals[0].watch.id, alert.listing.price)
 
 
-async def validate_url(sources: Sources, url: str) -> tuple[Listing | None, str | None]:
-    """Hämtar en produktsida en gång när den läggs till. (annons, None) eller (None, felmeddelande på svenska)."""
+async def validate_url(sources: Sources, url: str) -> tuple[Listing | list[Listing] | None, str | None]:
+    """Hämtar en produktsida en gång när den läggs till. (annons eller kategorisidans lista, None) eller
+    (None, felmeddelande på svenska)."""
     try:
         listing = await sources.product(url)
     except FetchError as e:

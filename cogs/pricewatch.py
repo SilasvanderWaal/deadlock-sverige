@@ -168,6 +168,31 @@ class PauseButton(discord.ui.DynamicItem[discord.ui.Button], template=r"pw:pause
             f"#{w.id} {w.name} är pausad. `/bevaka återuppta id:{w.id}` när plånboken har återhämtat sig.", ephemeral=True)
 
 
+class EditButton(discord.ui.DynamicItem[discord.ui.Button], template=r"pw:edit:(?P<watch>\d+)"):
+    """Öppnar samma modal som /bevaka redigera, ifylld. Kategori och län ändras med kommandot."""
+
+    def __init__(self, watch_id: int):
+        super().__init__(discord.ui.Button(
+            label="Redigera", emoji="✏️", style=discord.ButtonStyle.secondary, custom_id=f"pw:edit:{watch_id}"))
+        self.watch_id = watch_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["watch"]))
+
+    async def callback(self, interaction: discord.Interaction):
+        w = store.get_watch(self.watch_id)
+        cog = interaction.client.get_cog("PriceWatch")
+        if not w or w.user_id != interaction.user.id or cog is None:
+            await interaction.response.send_message("Bevakningen finns inte längre.", ephemeral=True)
+            return
+        if w.category not in CATEGORIES:
+            await interaction.response.send_message(
+                f"Kategorin finns inte längre. Välj en ny med `/bevaka redigera id:{w.id} kategori:`.", ephemeral=True)
+            return
+        await interaction.response.send_modal(WatchModal(cog, category=w.category, location=w.location, existing=w))
+
+
 def deal_view(alert: Alert) -> discord.ui.View:
     view = discord.ui.View(timeout=None)
     lid = store.listing_id(alert.listing.key)
@@ -175,6 +200,7 @@ def deal_view(alert: Alert) -> discord.ui.View:
         if settings.deals_channel_id:
             view.add_item(ShareButton(lid))
         view.add_item(MuteButton(lid))
+    view.add_item(EditButton(alert.deals[0].watch.id))
     view.add_item(PauseButton(alert.deals[0].watch.id))
     return view
 
@@ -292,14 +318,14 @@ class PriceWatch(commands.Cog):
         self.product_loop.change_interval(minutes=settings.pricewatch_product_minutes)
 
     async def cog_load(self):
-        self.bot.add_dynamic_items(ShareButton, MuteButton, PauseButton)
+        self.bot.add_dynamic_items(ShareButton, MuteButton, EditButton, PauseButton)
         self.market_loop.start()
         self.product_loop.start()
 
     async def cog_unload(self):
         self.market_loop.cancel()
         self.product_loop.cancel()
-        self.bot.remove_dynamic_items(ShareButton, MuteButton, PauseButton)
+        self.bot.remove_dynamic_items(ShareButton, MuteButton, EditButton, PauseButton)
         await self.sources.close()
 
     # --- hjälpare ----------------------------------------------------------------------------
@@ -320,6 +346,12 @@ class PriceWatch(commands.Cog):
             elif shop and shop[0] != "prisjakt.nu":
                 hint = " Butiken visar kanske priset med JavaScript. Prova produktens Prisjakt-sida i stället."
             return f"{name}: {error}.{hint} Länken sparas ändå och provas igen vid nästa hämtning."
+        if isinstance(listing, list):
+            priced = sorted((l for l in listing if l.price is not None), key=lambda l: l.price)
+            if not priced:
+                return f"{name}: kategorisidan gav inga produkter med pris. Kolla filtren."
+            return (f"{name}: kategorisida, boten följer de {len(priced)} billigaste produkterna med dina filter. "
+                    f"Billigast just nu: **{priced[0].title[:70]}**, {fmt(priced[0].price)}.")
         if listing.price is None:
             return f"{name}: **{listing.title[:80]}**, {fmt(listing.extra.get('any_price') or 0)} men slut i lager just nu."
         return f"{name}: **{listing.title[:80]}**, {fmt(listing.price)}."

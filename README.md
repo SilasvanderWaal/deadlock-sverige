@@ -173,14 +173,20 @@ Utan "måste finnas" måste alla ord i en sökning finnas i annonsens titel.
 | Nytt | vid eller under målpriset för nytt, eller lägsta priset på `PRICEWATCH_NEW_LOW_DAYS` dagar, i lager |
 
 Samma annons skickas aldrig två gånger till samma person om inte priset sjunker. Matchar två av ens bevakningar
-samma annons blir det ett DM. Knapparna i DM:et: **Dela i #fynd**, **Inte intresserad** (tystar annonsen) och
-**Pausa bevakning**. Har någon stängda DM postar boten en påminnelse en gång i reservkanalen.
+samma annons blir det ett DM. Knapparna i DM:et: **Dela i #fynd**, **Inte intresserad** (tystar annonsen),
+**Redigera** (samma ruta som `/bevaka redigera`, ifylld) och **Pausa bevakning**. Har någon stängda DM postar boten en påminnelse en gång i reservkanalen.
 
 **Produktsidor.** Bara https på Prisjakt, Inet, Komplett, Proshop, NetOnNet, Elgiganten och Webhallen godtas
 (listan står i `categories.json`), och omdirigeringar till andra adresser följs inte, eftersom boten kör i
 hemnätverket. Boten hämtar sidan en gång när länken läggs till och visar titel och pris. Prisjakt, Komplett, Proshop,
 NetOnNet och Elgiganten fungerade mot riktiga sidor 2026-12-20. Inet och Webhallen visar priset med JavaScript, så
 boten ber om produktens Prisjakt-sida i stället.
+
+**Prisjakts kategorisidor.** En filtrerad lista på Prisjakt (en adress som börjar med `prisjakt.nu/c/`, till exempel
+DDR5 med 32 GB och CL30) går också att klistra in. Boten läser listans 44 billigaste produkter med dina filter
+(`sort=price`, första sidan) och bedömer varje produkt som ett nypris. "Måste finnas / uteslut" gäller produktnamnen,
+men sökorden behöver inte stå i namnet. Högst tre DM per lista och omgång, de billigaste; resten räknas som sedda
+och kommer tillbaka om priset sjunker.
 
 **Delad pollning.** Marknadsplatserna söks var `PRICEWATCH_MARKET_MINUTES` och produktsidorna var
 `PRICEWATCH_PRODUCT_MINUTES`, med 2–5 sekunder mellan anropen. Varje unik sökning (sökord, källa, underkategori, län)
