@@ -113,8 +113,11 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   överstiger itemets egen allmänna winrate mest (itemet jämförs med sig självt, inte med sin tier), med matchupens
   egen förskjutning borträknad (snittet för alla köp mot fienden minus det allmänna; utan den blev svåra matchups tomma,
   provkört live 2026-12-20), krympt mot den förväntade winraten med `OPTIMAL_PRIOR`, lägre popularitetsspärr än buildet (`COUNTER_MIN_SHARE`), minst `COUNTER_MIN_MATCHES`.
-  I Discord: `/counters hero fiende [rank]` (`cogs/builds.py`), samma beräkning och cache som Matchhjälpen
-  (`item_stats_cache` och `analytics_cache`), upp till `COUNTERS_LIMIT` = 5 items, länk till Matchhjälpen med `SITE_URL`.
+  I Discord: `/counters hero fiende [rank]` (`cogs/builds.py`, `stats.counter_rows`), samma beräkning som Matchhjälpen,
+  upp till `COUNTERS_LIMIT` = 5 items, länk till Matchhjälpen med `SITE_URL`. Hämtar **bara den valda fienden**
+  (`enemy_hero_ids`, cache `matchup:hero:fiende:rankspann`): `bucket=enemy_hero` för alla fiender (~1,7 MB) gav
+  upprepade 504 i drift 2026-12-20 och kommandot hängde i fyra minuter. Kommandot försöker två gånger med kort väntan
+  och faller sedan tillbaka på äldre cache, hur gammal som helst.
 - **Prisbevakning (2026-12-20):** `/bevaka` (`cogs/pricewatch.py`) och paketet `pricewatch/` (ingen discord, som
   `stats.py`), byggt ur prototypen pricewatch.zip. Kategorier, Blocket-underkategorier, Tradera-ID, uteslutningsord,
   tillåtna butiker och län i `pricewatch/categories.json`. **Delad pollning:** `engine.plan_marketplaces` gör en

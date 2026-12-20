@@ -11,6 +11,10 @@ en ändrad rubrik räknas som ny och postas igen.
 - DM kommer när priset når ditt mål, när en annons ligger klart under vad samma pryl brukar kosta, när en Tradera-auktion snart slutar billigt, eller när nypriset är det lägsta på en månad. Samma annons får du bara igen om priset sjunker.
 - I DM:et kan du dela fyndet i #fynd, tysta annonsen eller pausa bevakningen. **/bevaka lista** visar dina bevakningar och lägsta priset hittills. Högst tio var, så att ingen bevakar elva grafikkort samtidigt.
 
+## 2026-12-20: /counters, nu utan kafferast
+
+- `/counters` kunde stå och tänka i fyra minuter när Deadlock API var segt och sedan ge upp ändå. Nu frågar boten bara om fienden du valt, vilket är mycket lättare, och ger upp efter några sekunder. Har den räknat på samma matchup förut får du de siffrorna i stället för ett felmeddelande.
+
 ## 2026-12-20: /counters
 
 - Nytt kommando: `/counters hero fiende`. Välj heroen du spelar och heroen som förstör din match, så får du upp till fem items som går bättre än vanligt mot just den. Välj rankspann om du vill. Samma siffror som counters i Matchhjälpen på hemsidan, nu utan att du behöver alt-tabba mitt i en death.
