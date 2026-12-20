@@ -18,7 +18,7 @@ import httpx
 from . import store
 from .categories import CATEGORIES, DEFAULT_EXCLUDE
 from .deals import Context, evaluate
-from .fetchers import FetchError, blocket, make_client, product_page, tradera
+from .fetchers import BrowserClient, FetchError, blocket, make_client, product_page, tradera
 from .matching import matches, watch_matches
 from .models import Deal, Listing, Watch
 
@@ -84,6 +84,7 @@ class Sources:
         self.tradera_app_id = tradera_app_id
         self.tradera_app_key = tradera_app_key
         self.client: httpx.AsyncClient | None = None
+        self.browser: BrowserClient | None = None  # produktsidor: ser ut som Chrome (Prisjakt spärrar httpx)
 
     @property
     def tradera_enabled(self) -> bool:
@@ -104,12 +105,17 @@ class Sources:
         )
 
     async def product(self, url: str) -> Listing | list[Listing] | None:
-        return await product_page.fetch(self._client(), url)
+        if self.browser is None:
+            self.browser = BrowserClient()
+        return await product_page.fetch(self.browser, url)
 
     async def close(self) -> None:
         if self.client is not None:
             await self.client.aclose()
             self.client = None
+        if self.browser is not None:
+            await self.browser.aclose()
+            self.browser = None
 
 
 class Engine:

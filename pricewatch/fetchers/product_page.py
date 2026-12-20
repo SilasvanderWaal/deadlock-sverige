@@ -199,7 +199,7 @@ def parse_category_page(html: str, list_url: str) -> list[Listing]:
     return out
 
 
-async def fetch(client: httpx.AsyncClient, url: str) -> Listing | list[Listing] | None:
+async def fetch(client, url: str) -> Listing | list[Listing] | None:
     """En produktsida ger en Listing (eller None), en Prisjakt-kategorisida en lista."""
     if is_category_url(url):
         return parse_category_page(await fetch_page(client, category_fetch_url(url)), url)

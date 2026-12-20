@@ -6,3 +6,4 @@ flask>=3.0      # hemsidan (web/)
 gunicorn>=22.0  # hemsidan i drift
 blocket-api>=0.5.4   # Blocket-sökning för /bevaka (inofficiellt; uppdatera om Blocket slutar svara)
 beautifulsoup4>=4.12 # produktsidor för /bevaka (JSON-LD och pris-taggar)
+curl_cffi>=0.7       # produktsidor för /bevaka som Chrome (Prisjakt spärrar vanliga klienter)

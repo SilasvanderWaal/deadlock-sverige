@@ -48,7 +48,64 @@ async def get_with_retry(client: httpx.AsyncClient, url: str, *, tries: int = 3,
     raise last
 
 
-async def fetch_page(client: httpx.AsyncClient, url: str, *, tries: int = 3, sleep=asyncio.sleep) -> str:
+async def _get_once(client, url: str) -> tuple[int, dict, bytes, str | None]:
+    """Ett GET utan omdirigeringar: (status, headers med gemena nycklar, kropp högst MAX_PAGE_BYTES, teckenkodning).
+
+    `client` är antingen en httpx-klient (Tradera, testerna) eller en `BrowserClient` (produktsidor i drift).
+    """
+    if isinstance(client, httpx.AsyncClient):
+        async with client.stream("GET", url) as r:
+            headers = {k.lower(): v for k, v in r.headers.items()}
+            if r.is_redirect or r.status_code >= 400:
+                return r.status_code, headers, b"", None
+            return r.status_code, headers, await _read_capped(r.aiter_bytes()), r.encoding
+    return await client.get_page(url)
+
+
+async def _read_capped(chunks) -> bytes:
+    body = bytearray()
+    async for chunk in chunks:
+        body.extend(chunk)
+        if len(body) > MAX_PAGE_BYTES:
+            break
+    return bytes(body)
+
+
+class BrowserClient:
+    """Hämtar produktsidor med curl_cffi som Chrome, ända ner till TLS-handskakningen.
+
+    Prisjakt svarade 403 på httpx från botens nätverk 2026-12-20; ägaren valde samma dag att boten ska se ut som
+    Chrome fullt ut. Omdirigeringar följs aldrig här, utan av `fetch_page`, som kontrollerar varje adress.
+    """
+
+    def __init__(self, impersonate: str = "chrome"):
+        from curl_cffi.requests import AsyncSession  # importeras här så att resten av paketet klarar sig utan
+
+        self._session = AsyncSession(
+            impersonate=impersonate, timeout=20, allow_redirects=False,
+            headers={"Accept-Language": "sv-SE,sv;q=0.9,en;q=0.8"},
+        )
+
+    async def get_page(self, url: str) -> tuple[int, dict, bytes, str | None]:
+        from curl_cffi.requests.errors import RequestsError
+
+        try:
+            r = await self._session.get(url, stream=True)
+        except RequestsError as e:
+            raise httpx.TransportError(str(e)) from e  # samma omförsök som för httpx
+        try:
+            headers = {k.lower(): v for k, v in r.headers.items()}
+            if 300 <= r.status_code < 400 or r.status_code >= 400:
+                return r.status_code, headers, b"", None
+            return r.status_code, headers, await _read_capped(r.aiter_content()), r.encoding
+        finally:
+            await r.aclose()
+
+    async def aclose(self) -> None:
+        await self._session.close()
+
+
+async def fetch_page(client, url: str, *, tries: int = 3, sleep=asyncio.sleep) -> str:
     """Hämtar en produktsida. Omdirigeringar följs bara inom de tillåtna butikerna, och svaret begränsas i storlek.
 
     Boten kör i ett hemnätverk, så en inklistrad adress får aldrig leda någon annanstans (ägarens beslut 2026-12-20).
@@ -59,30 +116,42 @@ async def fetch_page(client: httpx.AsyncClient, url: str, *, tries: int = 3, sle
         last: Exception | None = None
         for attempt in range(tries):
             try:
-                async with client.stream("GET", url) as r:
-                    if r.is_redirect:
-                        location = r.headers.get("location")
-                        if not location:
-                            raise FetchError(f"HTTP {r.status_code} utan adress")
-                        url = urljoin(url, location)
-                        break
-                    if r.status_code == 429 or r.status_code >= 500:
-                        raise httpx.HTTPStatusError(f"HTTP {r.status_code}", request=r.request, response=r)
-                    if r.status_code >= 400:
-                        raise FetchError(f"HTTP {r.status_code}")
-                    body = bytearray()
-                    async for chunk in r.aiter_bytes():
-                        body.extend(chunk)
-                        if len(body) > MAX_PAGE_BYTES:
-                            break
-                    return bytes(body).decode(r.encoding or "utf-8", errors="replace")
-            except (httpx.TransportError, httpx.HTTPStatusError) as e:
+                status, headers, body, encoding = await _get_once(client, url)
+            except httpx.TransportError as e:
                 last = e
-                if attempt < tries - 1:
-                    await sleep(2 ** attempt * 3)
+            else:
+                if status in (301, 302, 303, 307, 308):
+                    location = headers.get("location")
+                    if not location:
+                        raise FetchError(f"HTTP {status} utan adress")
+                    url = urljoin(url, location)
+                    break
+                if status == 429 or status >= 500:
+                    last = FetchError(f"HTTP {status}{block_hint(headers)}")
+                elif status >= 400:
+                    raise FetchError(f"HTTP {status}{block_hint(headers)}")
+                else:
+                    return body.decode(encoding or "utf-8", errors="replace")
+            if attempt < tries - 1:
+                await sleep(2 ** attempt * 3)
         else:
             raise FetchError(str(last))
     raise FetchError("för många omdirigeringar")
+
+
+def block_hint(headers) -> str:
+    """Säger vem som svarade, så att /bevaka-admin status visar om det är en bot-spärr framför butiken."""
+    headers = {k.lower(): v for k, v in headers.items()}
+    server = headers.get("server", "").lower()
+    if "cf-ray" in headers or "cloudflare" in server:
+        return ", Cloudflare"
+    if "akamai" in server or "akamai-grn" in headers:
+        return ", Akamai"
+    if headers.get("x-datadome") or "datadome" in headers.get("set-cookie", "").lower():
+        return ", DataDome"
+    if server:
+        return f", server {server[:30]}"
+    return ""
 
 
 def parse_price(value) -> int | None:

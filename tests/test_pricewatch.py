@@ -517,6 +517,44 @@ async def test_pw_fetch_page_redirects_stay_on_allowed_shops():
             pass
 
 
+async def test_pw_fetch_page_names_bot_wall():
+    def handler(request: httpx.Request):
+        return httpx.Response(403, headers={"server": "cloudflare", "cf-ray": "abc"}, text="nope")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        try:
+            await fetch_page(client, "https://www.prisjakt.nu/produkt.php?p=1", sleep=_no_sleep)
+            raise AssertionError("403 ska ge FetchError")
+        except FetchError as e:
+            assert str(e) == "HTTP 403, Cloudflare", e
+
+
+async def test_pw_fetch_page_with_browser_client():
+    class FakeBrowser:  # samma gränssnitt som BrowserClient (curl_cffi som Chrome)
+        def __init__(self):
+            self.urls = []
+
+        async def get_page(self, url):
+            self.urls.append(url)
+            if "flyttad" in url:
+                return 302, {"location": "/produkt.php?p=2"}, b"", None
+            if "ut" in url:
+                return 302, {"location": "https://example.com/"}, b"", None
+            if "spärr" in url:
+                return 403, {"Server": "cloudflare"}, b"", None
+            return 200, {}, "<html>pris 999 kr</html>".encode(), "utf-8"
+
+    b = FakeBrowser()
+    assert "999" in await fetch_page(b, "https://www.prisjakt.nu/flyttad", sleep=_no_sleep)
+    assert b.urls[-1] == "https://www.prisjakt.nu/produkt.php?p=2"
+    for url, want in (("https://www.prisjakt.nu/ut", "inte en tillåten butik"), ("https://www.prisjakt.nu/spärr", "HTTP 403, Cloudflare")):
+        try:
+            await fetch_page(b, url, sleep=_no_sleep)
+            raise AssertionError(url)
+        except FetchError as e:
+            assert want in str(e), e
+
+
 def test_pw_tradera_parse():
     data = {"items": [
         {"id": 1, "shortDescription": "RTX 3080", "buyItNowPrice": 4200, "itemType": "PureBuyItNow",
