@@ -17,6 +17,7 @@ SECTIONS = (
     ("Fun", "Skuld"),
     ("Patches", "Patch notes"),
     ("Builds", "Builds"),
+    ("PriceWatch", "Prisbevakning"),
     ("MatchData", "Om matchdata"),
 )
 HIDDEN = {"Help", "Changelog", "Preview"}  # cogs utan kommandon eller bara med moderatorkommandon
@@ -49,14 +50,19 @@ class Help(commands.Cog):
     async def _send(self, interaction: discord.Interaction):
         ids = await self._command_ids()
         groups: dict[str, list[str]] = {}
-        for cmd in sorted(self.bot.tree.get_commands(), key=lambda c: c.name):
-            if not isinstance(cmd, app_commands.Command):
+        for top in sorted(self.bot.tree.get_commands(), key=lambda c: c.name):
+            if top.default_permissions is not None:  # moderatorkommandon visas inte för alla
                 continue
-            cog = type(cmd.binding).__name__ if cmd.binding else ""
-            if cog in HIDDEN or cmd.default_permissions is not None:  # moderatorkommandon visas inte för alla
-                continue
-            mention = f"</{cmd.name}:{ids[cmd.name]}>" if cmd.name in ids else f"`/{cmd.name}`"
-            groups.setdefault(cog, []).append(f"{_usage(cmd, mention)}\n{cmd.description}")
+            # Grupper (t.ex. /bevaka) listas med sina underkommandon, i den ordning de skrevs.
+            cmds = top.commands if isinstance(top, app_commands.Group) else [top]
+            for cmd in cmds:
+                if not isinstance(cmd, app_commands.Command):
+                    continue
+                cog = type(cmd.binding).__name__ if cmd.binding else ""
+                if cog in HIDDEN:
+                    continue
+                mention = f"</{cmd.qualified_name}:{ids[top.name]}>" if top.name in ids else f"`/{cmd.qualified_name}`"
+                groups.setdefault(cog, []).append(f"{_usage(cmd, mention)}\n{cmd.description}")
 
         embed = discord.Embed(
             title="Kommandon",

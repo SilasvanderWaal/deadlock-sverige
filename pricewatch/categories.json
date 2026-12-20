@@ -1,0 +1,62 @@
+{
+  "_kommentar": "Kategorierna för /bevaka. blocket = blocket_api.SubCategory-namn (en sökning per underkategori), tradera = Traderas categoryId (0 eller tom lista = alla, då avgör titelmatchningen). exclude läggs till de allmänna orden i default_exclude. Kontrollera Tradera-ID:n mot tradera.com/<namn>-<id> om sökningen beter sig konstigt.",
+  "default_exclude": [
+    "defekt", "trasig", "trasigt", "trasiga", "reservdelar", "endast kartong", "bara kartong", "endast låda",
+    "tom kartong", "tom låda", "sökes", "köpes", "broken", "faulty", "for parts", "box only", "wanted"
+  ],
+  "categories": {
+    "datordelar": {
+      "label": "Datordelar",
+      "covers": "Grafikkort, processor, RAM, moderkort, nätagg, SSD, chassi, kylning",
+      "blocket": ["DATORER"],
+      "tradera": [12],
+      "exclude": ["dator", "speldator", "gamingdator", "laptop"]
+    },
+    "datorer": {
+      "label": "Datorer & laptops",
+      "covers": "Hela speldatorer och gaming-laptops",
+      "blocket": ["DATORER"],
+      "tradera": [12],
+      "exclude": []
+    },
+    "kringutrustning": {
+      "label": "Kringutrustning",
+      "covers": "Mus, tangentbord, headset, musmatta, skärm, mikrofon, webbkamera, handkontroll",
+      "blocket": ["DATORER", "TV_SPEL_OCH_SPELKONSOLER"],
+      "tradera": [12, 30],
+      "exclude": []
+    },
+    "konsoler": {
+      "label": "Konsoler & spel",
+      "covers": "Konsoler, handhållna (Steam Deck med flera), spel, VR",
+      "blocket": ["TV_SPEL_OCH_SPELKONSOLER"],
+      "tradera": [30],
+      "exclude": []
+    },
+    "gamingmobler": {
+      "label": "Gamingmöbler",
+      "covers": "Gamingstol, skrivbord, skärmarm",
+      "blocket": ["BORD_OCH_STOLAR", "KONTORSUTRUSTNING_OCH_INREDNING"],
+      "tradera": [],
+      "exclude": ["barn", "matsal", "matstol", "matstolar"]
+    }
+  },
+  "shops": {
+    "_kommentar": "Butiker vars produktsidor får bevakas (värdnamn utan www). js_only = priset renderas med JavaScript, föreslå Prisjakt.",
+    "prisjakt.nu": {"name": "Prisjakt"},
+    "inet.se": {"name": "Inet", "js_only": true},
+    "komplett.se": {"name": "Komplett"},
+    "proshop.se": {"name": "Proshop"},
+    "netonnet.se": {"name": "NetOnNet"},
+    "elgiganten.se": {"name": "Elgiganten"},
+    "webhallen.com": {"name": "Webhallen", "js_only": true}
+  },
+  "locations": {
+    "BLEKINGE": "Blekinge", "DALARNA": "Dalarna", "GOTLAND": "Gotland", "GAVLEBORG": "Gävleborg",
+    "HALLAND": "Halland", "JAMTLAND": "Jämtland", "JONKOPING": "Jönköping", "KALMAR": "Kalmar",
+    "KRONOBERG": "Kronoberg", "NORRBOTTEN": "Norrbotten", "SKANE": "Skåne", "STOCKHOLM": "Stockholm",
+    "SODERMANLAND": "Södermanland", "UPPSALA": "Uppsala", "VARMLAND": "Värmland", "VASTERBOTTEN": "Västerbotten",
+    "VASTERNORRLAND": "Västernorrland", "VASTMANLAND": "Västmanland", "VASTRA_GOTALAND": "Västra Götaland",
+    "OREBRO": "Örebro", "OSTERGOTLAND": "Östergötland"
+  }
+}

@@ -4,3 +4,5 @@ python-dotenv>=1.0
 tzdata>=2024.1  # tidszonsdata för veckorapporten (python:slim saknar den)
 flask>=3.0      # hemsidan (web/)
 gunicorn>=22.0  # hemsidan i drift
+blocket-api>=0.5.4   # Blocket-sökning för /bevaka (inofficiellt; uppdatera om Blocket slutar svara)
+beautifulsoup4>=4.12 # produktsidor för /bevaka (JSON-LD och pris-taggar)

@@ -7,6 +7,73 @@ from contextlib import contextmanager
 from config import settings
 
 SCHEMA = """
+-- Prisbevakning (/bevaka, pricewatch/). Hemsidan läser aldrig de här tabellerna.
+CREATE TABLE IF NOT EXISTS watches (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id          INTEGER NOT NULL,   -- Discord-id, vem som helst på servern (kräver inte /länka)
+    guild_id         INTEGER,
+    category         TEXT NOT NULL,      -- nyckel i pricewatch/categories.json
+    name             TEXT NOT NULL,
+    queries          TEXT NOT NULL,      -- JSON-lista
+    include_terms    TEXT NOT NULL DEFAULT '[]',
+    exclude_terms    TEXT NOT NULL DEFAULT '[]',
+    max_price_used   INTEGER,
+    max_price_new    INTEGER,
+    product_urls     TEXT NOT NULL DEFAULT '[]',
+    location         TEXT,               -- blocket_api.Location-namn; NULL = hela Sverige
+    below_median_pct REAL NOT NULL DEFAULT 20,
+    paused           INTEGER NOT NULL DEFAULT 0,
+    created_at       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_watches_user ON watches (user_id);
+CREATE TABLE IF NOT EXISTS listings (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,  -- kort id för knapparna i DM:et
+    key        TEXT NOT NULL UNIQUE,                -- källa:id, t.ex. blocket:123 eller inet:https://...
+    source     TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    url        TEXT NOT NULL,
+    condition  TEXT NOT NULL,   -- new / used
+    auction    INTEGER NOT NULL DEFAULT 0,
+    location   TEXT,
+    ends_at    INTEGER,
+    last_price INTEGER,
+    first_seen INTEGER NOT NULL,
+    last_seen  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS listing_prices (
+    key   TEXT NOT NULL,
+    ts    INTEGER NOT NULL,
+    price INTEGER NOT NULL      -- en rad per prisändring
+);
+CREATE INDEX IF NOT EXISTS idx_listing_prices ON listing_prices (key, ts);
+CREATE TABLE IF NOT EXISTS watch_listings (
+    watch_id    INTEGER NOT NULL,   -- annonser som matchat bevakningen; underlag för medianen och lägsta sett
+    listing_key TEXT NOT NULL,
+    PRIMARY KEY (watch_id, listing_key)
+);
+CREATE TABLE IF NOT EXISTS user_listing_alerts (
+    user_id       INTEGER NOT NULL,
+    listing_key   TEXT NOT NULL,
+    watch_id      INTEGER,
+    alerted_price INTEGER,          -- lägsta pris användaren fått DM om; NULL = bara tystad
+    alerted_at    INTEGER,
+    muted         INTEGER NOT NULL DEFAULT 0,
+    shared        INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, listing_key)
+);
+CREATE TABLE IF NOT EXISTS pw_source_health (
+    source       TEXT PRIMARY KEY,  -- blocket, tradera, prisjakt, inet, ...
+    last_success INTEGER,
+    last_error   TEXT,
+    last_error_at INTEGER,
+    failures     INTEGER NOT NULL DEFAULT 0,   -- omgångar i rad där allt misslyckades
+    total_errors INTEGER NOT NULL DEFAULT 0,
+    warned       INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS pw_dm_blocked (
+    user_id     INTEGER PRIMARY KEY,  -- användare som fått påminnelsen om stängda DM
+    notified_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS members (
     discord_id   INTEGER PRIMARY KEY,
     account_id   INTEGER NOT NULL UNIQUE,

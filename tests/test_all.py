@@ -1959,6 +1959,13 @@ def test_no_discord_in_stats_layer():
         assert "import discord" not in source and "from discord" not in source, name
 
 
+# Prisbevakningens tester ligger i en egen fil men körs här, med samma tillfälliga databas (bara test_-funktionerna
+# hämtas, så att filernas hjälpnamn inte krockar).
+import test_pricewatch as _pricewatch_tests  # noqa: E402
+
+globals().update({n: f for n, f in vars(_pricewatch_tests).items() if n.startswith("test_")})
+
+
 # --- körning -----------------------------------------------------------------
 
 def main(filters: list[str]) -> int:
