@@ -125,7 +125,7 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   priset läses för hela omgången **innan** något sparas (`store.snapshot`), annars missar bevakning två en sänkning.
   "Redan aviserad" är per användare (`user_listing_alerts`), ett DM per (användare, annons), medianen per bevakning
   ur `watch_listings`. **Ägarens beslut 2026-12-20:** produktsidor bara från butikerna i JSON-filen, https, inga
-  omdirigeringar ut (`fetchers.fetch_page`, boten kör i hemnätverket); inga `re:`-termer från Discord; alla på
+  omdirigeringar ut (`fetchers.fetch_page`, boten kör i hemnätverket). Produktsidorna hämtas med curl_cffi som Chrome (`fetchers.BrowserClient`): Prisjakt svarade 403 på httpx från botens nätverk, och ägaren valde 2026-12-20 att boten ska se ut som Chrome fullt ut; inga `re:`-termer från Discord; alla på
   servern får bevaka; 100 kr-golv. DM-knapparna är `DynamicItem` med id i custom_id (överlever omstarter).
   `/bevaka-admin` har `default_permissions(manage_guild)`. Produktsidorna är kontrollerade mot riktiga sidor
   2026-12-20 (fixturer i `tests/fixtures/pricewatch`): Inet och Webhallen saknar pris i HTML:en (JavaScript).
