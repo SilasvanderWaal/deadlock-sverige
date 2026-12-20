@@ -320,6 +320,12 @@ class PriceWatch(commands.Cog):
             elif shop and shop[0] != "prisjakt.nu":
                 hint = " Butiken visar kanske priset med JavaScript. Prova produktens Prisjakt-sida i stället."
             return f"{name}: {error}.{hint} Länken sparas ändå och provas igen vid nästa hämtning."
+        if isinstance(listing, list):
+            priced = sorted((l for l in listing if l.price is not None), key=lambda l: l.price)
+            if not priced:
+                return f"{name}: kategorisidan gav inga produkter med pris. Kolla filtren."
+            return (f"{name}: kategorisida, boten följer de {len(priced)} billigaste produkterna med dina filter. "
+                    f"Billigast just nu: **{priced[0].title[:70]}**, {fmt(priced[0].price)}.")
         if listing.price is None:
             return f"{name}: **{listing.title[:80]}**, {fmt(listing.extra.get('any_price') or 0)} men slut i lager just nu."
         return f"{name}: **{listing.title[:80]}**, {fmt(listing.price)}."

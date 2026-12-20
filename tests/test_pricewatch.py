@@ -637,3 +637,47 @@ async def test_pw_help_lists_subcommands_but_not_admin():
     assert "bevaka-admin" not in "".join(f.value for f in embed.fields)
     admin = bot.tree.get_command("bevaka-admin")
     assert admin.default_permissions.manage_guild
+
+
+# --- Prisjakts kategorisidor ----------------------------------------------------------------------
+
+CATEGORY_URL = "https://www.prisjakt.nu/c/ram-minne?1170=39865&1171=37753&r_1172=0-30&r_95336=32-512"
+
+
+def test_pw_prisjakt_category_parse():
+    from pricewatch.fetchers.product_page import category_fetch_url, is_category_url, parse_category_page
+    assert is_category_url(CATEGORY_URL)
+    assert not is_category_url("https://www.prisjakt.nu/produkt.php?p=1")
+    assert not is_category_url("https://www.komplett.se/c/ram")
+    fetch_url = category_fetch_url(CATEGORY_URL + "&sort=popularity&offset=44")
+    assert fetch_url.endswith("&sort=price") and "offset" not in fetch_url and "popularity" not in fetch_url
+    assert "1170=39865" in fetch_url and "r_1172=0-30" in fetch_url
+    items = parse_category_page(_fixture("prisjakt_kategori"), CATEGORY_URL)
+    assert [l.price for l in items] == [6299, 6499, 6499, 6671, 6850]
+    first = items[0]
+    assert first.url == "https://www.prisjakt.nu/produkt.php?p=11531365" and first.condition == "new"
+    assert first.title.startswith("Corsair Vengeance RGB") and first.extra["list_url"] == CATEGORY_URL
+    assert first.key == "prisjakt:https://www.prisjakt.nu/produkt.php?p=11531365"  # samma nyckel som produktsidan
+    assert len({l.key for l in items}) == 5
+
+
+async def test_pw_prisjakt_category_alerts():
+    from pricewatch.fetchers.product_page import parse_category_page
+    pw_reset()
+    add_watch(ANNA, "datordelar", "DDR5 32GB", "ddr5", terms="-xtreme", targets="nytt 6600", urls=CATEGORY_URL)
+    add_watch(BERTIL, "datordelar", "Allt RAM", "ram", targets="nytt 9000", urls=CATEGORY_URL)
+    items = {"html": _fixture("prisjakt_kategori")}
+    src = FakeSources(products={CATEGORY_URL: lambda: parse_category_page(items["html"], CATEGORY_URL)})
+    e = engine(src)
+    alerts = by_user(await e.run_products())
+    assert src.calls == [("product", CATEGORY_URL)]  # en hämtning för båda
+    # Anna: under 6600 och inte Xtreme, sökordet "ddr5" behöver inte stå i namnet för att räknas
+    assert sorted(a.listing.price for a in alerts[ANNA]) == [6299, 6499]
+    # Bertil: alla fem är under 9000, men högst tre DM per lista och omgång (de billigaste)
+    assert sorted(a.listing.price for a in alerts[BERTIL]) == [6299, 6499, 6499]
+    send_all([a for user_alerts in alerts.values() for a in user_alerts])
+    assert await e.run_products() == []  # resten räknades som sedda, ingen ström av DM
+    items["html"] = items["html"].replace("6&nbsp;850&nbsp;kr", "5&nbsp;990&nbsp;kr")  # GoodRAM sjönk
+    alerts = by_user(await e.run_products())
+    assert [a.listing.price for a in alerts[ANNA]] == [5990] and [a.listing.price for a in alerts[BERTIL]] == [5990]
+    assert "sänkt från 6 850 kr" in alerts[BERTIL][0].deals[0].reason

@@ -4,6 +4,10 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
+## 2026-12-20: Prisjakt-listor i /bevaka
+
+- I rutan för länkar kan du nu också klistra in en filtrerad lista från Prisjakt, till exempel alla DDR5 på 32 GB med CL30. Boten håller koll på de billigaste i listan och säger till när någon av dem når ditt målpris eller sitt lägsta pris på en månad. Högst tre DM per lista åt gången, för ingen behöver 44 RAM-sticker i inkorgen.
+
 ## 2026-12-20: Prisbevakning
 
 - **/bevaka lägg-till** bevakar gaming-prylar åt dig: grafikkort, datorer, kringutrustning, konsoler och gamingmöbler. Boten letar på Blocket, Tradera, Prisjakt och i butikerna, och skickar ett DM när något är billigt nog. Fyndet gör dig inte bättre på spelet, men det gör dig fattigare snabbare.

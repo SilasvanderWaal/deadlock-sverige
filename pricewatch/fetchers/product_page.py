@@ -10,7 +10,9 @@ moms). Inet och Webhallen har varken JSON-LD eller pris-taggar i HTML:en: priset
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import httpx
 from bs4 import BeautifulSoup
@@ -144,5 +146,61 @@ def parse_product_page(html: str, url: str) -> Listing | None:
     )
 
 
-async def fetch(client: httpx.AsyncClient, url: str) -> Listing | None:
+# --- Prisjakts kategorisidor (/c/...) med filter --------------------------------------------------
+#
+# Listan finns i HTML:en utan JavaScript: ett kort per produkt (li[data-test=ProductGridCard]) med länk
+# (produkt.php?p=ID), namn (data-test=ProductName) och lägsta pris ("6 299 kr"). 44 produkter per sida; boten
+# hämtar första sidan sorterad på pris (sort=price), alltså de billigaste. Kontrollerat mot en riktig sida 2026-12-20.
+
+PRISJAKT = "https://www.prisjakt.nu"
+_PRICE_TEXT = re.compile(r"^\d[\d\s]*kr$")
+
+
+def is_category_url(url: str) -> bool:
+    shop = shop_for(url)
+    return bool(shop and shop[0] == "prisjakt.nu" and urlparse(url).path.startswith("/c/"))
+
+
+def category_fetch_url(url: str) -> str:
+    """Samma filter, men billigast först och första sidan."""
+    parts = urlparse(url)
+    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k not in ("sort", "offset")]
+    query.append(("sort", "price"))
+    return urlunparse(parts._replace(query=urlencode(query), fragment=""))
+
+
+def parse_category_page(html: str, list_url: str) -> list[Listing]:
+    """Produkterna på en kategorisida. Nyckeln är produktsidans adress, så historiken delas med den som bevakar
+    samma produkt direkt. `extra["list_url"]` säger vilken lista produkten kom från."""
+    soup = BeautifulSoup(html, "html.parser")
+    out: list[Listing] = []
+    seen: set[str] = set()
+    for card in soup.select('li[data-test="ProductGridCard"]'):
+        link = card.select_one('a[href*="produkt.php"]')
+        name = card.select_one('[data-test="ProductName"]')
+        if not link or not name:
+            continue
+        pid = dict(parse_qsl(urlparse(link.get("href", "")).query)).get("p")
+        if not pid or not pid.isdigit() or pid in seen:
+            continue
+        seen.add(pid)
+        price = None
+        for span in card.find_all("span"):
+            text = " ".join(span.get_text().replace("\u00a0", " ").split())
+            if _PRICE_TEXT.match(text):
+                price = parse_price(text)
+                break
+        url = f"{PRISJAKT}/produkt.php?p={pid}"
+        title = (name.get("title") or name.get_text()).strip()
+        out.append(Listing(
+            source="prisjakt", source_id=url, title=title, price=price, url=url, condition="new",
+            extra={"in_stock": price is not None, "list_url": list_url},
+        ))
+    return out
+
+
+async def fetch(client: httpx.AsyncClient, url: str) -> Listing | list[Listing] | None:
+    """En produktsida ger en Listing (eller None), en Prisjakt-kategorisida en lista."""
+    if is_category_url(url):
+        return parse_category_page(await fetch_page(client, category_fetch_url(url)), url)
     return parse_product_page(await fetch_page(client, url), url)

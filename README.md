@@ -182,6 +182,12 @@ hemnätverket. Boten hämtar sidan en gång när länken läggs till och visar t
 NetOnNet och Elgiganten fungerade mot riktiga sidor 2026-12-20. Inet och Webhallen visar priset med JavaScript, så
 boten ber om produktens Prisjakt-sida i stället.
 
+**Prisjakts kategorisidor.** En filtrerad lista på Prisjakt (en adress som börjar med `prisjakt.nu/c/`, till exempel
+DDR5 med 32 GB och CL30) går också att klistra in. Boten läser listans 44 billigaste produkter med dina filter
+(`sort=price`, första sidan) och bedömer varje produkt som ett nypris. "Måste finnas / uteslut" gäller produktnamnen,
+men sökorden behöver inte stå i namnet. Högst tre DM per lista och omgång, de billigaste; resten räknas som sedda
+och kommer tillbaka om priset sjunker.
+
 **Delad pollning.** Marknadsplatserna söks var `PRICEWATCH_MARKET_MINUTES` och produktsidorna var
 `PRICEWATCH_PRODUCT_MINUTES`, med 2–5 sekunder mellan anropen. Varje unik sökning (sökord, källa, underkategori, län)
 hämtas en gång per omgång oavsett hur många som bevakar den, så belastningen växer inte med antalet användare.

@@ -129,6 +129,10 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   servern får bevaka; 100 kr-golv. DM-knapparna är `DynamicItem` med id i custom_id (överlever omstarter).
   `/bevaka-admin` har `default_permissions(manage_guild)`. Produktsidorna är kontrollerade mot riktiga sidor
   2026-12-20 (fixturer i `tests/fixtures/pricewatch`): Inet och Webhallen saknar pris i HTML:en (JavaScript).
+  Prisjakts kategorisidor (`/c/...` med filter, `product_page.parse_category_page`): korten finns i HTML:en
+  (`li[data-test=ProductGridCard]`), boten hämtar första sidan med `sort=price` (44 billigaste). Produkterna får
+  produktsidans nyckel, matchas bara på include/exclude, och högst `engine.LIST_MAX_ALERTS` = 3 DM per lista och
+  omgång (resten markeras som aviserade).
   Blockets (`blocket-api`) och Traderas svar är **inte provkörda** (blockerade från utvecklingsmiljön): kolla
   `/bevaka-admin status` efter driftsättning. Hemsidan läser aldrig prisbevakningens tabeller.
 - `cogs/deep.py`: `/hero` (ur `matches`), `/utmärkelser` (ur tabellen `scoreboard`, som fylls av
