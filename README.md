@@ -32,6 +32,8 @@
 | `/build-spara länk [namn]` | Sparar ett build från byggaren på hemsidan (Builds → Gör ett eget) |
 | `/builds [hero] [medlem]` | Sparade builds, med länkar till hemsidan om `SITE_URL` är satt |
 | `/build-ta-bort nummer` | Tar bort ett build du själv sparat |
+| `/bevaka lägg-till kategori [ort]` | Ny prisbevakning på gaming-prylar (Blocket, Tradera, Prisjakt och butiker). Resten fylls i i en ruta |
+| `/bevaka redigera id [kategori] [ort]`, `lista`, `ta-bort id`, `pausa id`, `återuppta id` | Dina bevakningar. Fynd kommer som DM |
 
 Data kommer från [Deadlock API](https://api.deadlock-api.com/docs) och lagras i SQLite.
 K/D och winrate kräver minst 5 matcher för att en medlem ska synas i rankingar.
@@ -143,6 +145,73 @@ bara för dig och ändrar ingenting. Kommandot står inte i `/hjälp`.
 Nya rubriker i `CHANGELOG.md` postas i `CHANGELOG_CHANNEL_ID` när en ny version startar, äldst först. Första gången
 postas bara den senaste posten. En rubrik är `## ÅÅÅÅ-MM-DD: Titel` och punkterna under den blir inlägget. Ändra inte
 en rubrik som redan är postad, då postas den igen.
+
+## 3g. Prisbevakning (/bevaka)
+
+Medlemmarna bevakar gaming-prylar och får ett DM när ett fynd dyker upp: begagnat på Blocket och Tradera, nytt på
+Prisjakt och butikers produktsidor. Vem som helst på servern kan använda det (inget `/länka` krävs), högst
+`PRICEWATCH_MAX_WATCHES` bevakningar per person. Allt om ens egna bevakningar svarar boten bara den som frågar.
+
+**Kategorier.** Bevakningar är låsta till fem kategorier i `pricewatch/categories.json`: Datordelar, Datorer &
+laptops, Kringutrustning, Konsoler & spel och Gamingmöbler. Kategorin avgör vilka underkategorier på Blocket som
+söks (en sökning per underkategori, dubbletter slås ihop), vilken kategori på Tradera som söks och vilka ord som
+utesluts (Datordelar hoppar till exempel över hela datorer, Gamingmöbler över matstolar). Ändra filen, inte koden.
+
+**Modalen** har fem fält: namn, sökord (kommaseparerade), måste finnas / uteslut (`4070, super, -ti, -dator`,
+`32gb|2x16` = något av dem), målpris (`begagnat 4500, nytt 5990` eller bara `4500`) och produktsidor (en per rad).
+Utan "måste finnas" måste alla ord i en sökning finnas i annonsens titel.
+
+**När kommer ett DM?**
+
+| Läge | Regel |
+|---|---|
+| Begagnat, fast pris | vid eller under målpriset för begagnat |
+| Begagnat, fast pris | minst 20 % under medianen av bevakningens senaste annonser (kräver 5 annonser; bud räknas inte) |
+| Sänkt pris | igen, om det nya priset fortfarande är ett fynd |
+| Tradera-auktion | nästa bud under målpriset och auktionen slutar inom `PRICEWATCH_AUCTION_HOURS` (en gång per auktion) |
+| Nytt | vid eller under målpriset för nytt, eller lägsta priset på `PRICEWATCH_NEW_LOW_DAYS` dagar, i lager |
+
+Samma annons skickas aldrig två gånger till samma person om inte priset sjunker. Matchar två av ens bevakningar
+samma annons blir det ett DM. Knapparna i DM:et: **Dela i #fynd**, **Inte intresserad** (tystar annonsen) och
+**Pausa bevakning**. Har någon stängda DM postar boten en påminnelse en gång i reservkanalen.
+
+**Produktsidor.** Bara https på Prisjakt, Inet, Komplett, Proshop, NetOnNet, Elgiganten och Webhallen godtas
+(listan står i `categories.json`), och omdirigeringar till andra adresser följs inte, eftersom boten kör i
+hemnätverket. Boten hämtar sidan en gång när länken läggs till och visar titel och pris. Prisjakt, Komplett, Proshop,
+NetOnNet och Elgiganten fungerade mot riktiga sidor 2026-12-20. Inet och Webhallen visar priset med JavaScript, så
+boten ber om produktens Prisjakt-sida i stället.
+
+**Delad pollning.** Marknadsplatserna söks var `PRICEWATCH_MARKET_MINUTES` och produktsidorna var
+`PRICEWATCH_PRODUCT_MINUTES`, med 2–5 sekunder mellan anropen. Varje unik sökning (sökord, källa, underkategori, län)
+hämtas en gång per omgång oavsett hur många som bevakar den, så belastningen växer inte med antalet användare.
+
+**Tradera** kräver ett gratis utvecklarkonto:
+
+1. Registrera dig på https://api.tradera.com/register och skapa en applikation.
+2. Sätt `TRADERA_APP_ID` och `TRADERA_APP_KEY` i `.env`. Utan dem hoppar boten över Tradera.
+3. Gränsen är 10 000 anrop per dygn och metod. En sökning var 15:e minut är 96 anrop per dygn, så det räcker till
+   ungefär hundra olika sökningar. Traderas villkor förbjuder automatiska bud och sniping: boten läser bara.
+
+**Blocket** har inget officiellt API. Boten använder paketet `blocket-api`, som kan sluta fungera när Blocket ändrar
+sig. Bygg då om avbilden (eller `pip install -U blocket-api`).
+
+| Inställning | Vad |
+|---|---|
+| `TRADERA_APP_ID`, `TRADERA_APP_KEY` | Traderas app-nycklar (valfritt) |
+| `DEALS_CHANNEL_ID` | #fynd, där "Dela i #fynd" postar. Tom = knappen visas inte |
+| `PRICEWATCH_FALLBACK_CHANNEL_ID` | Påminnelsen till den som har stängda DM. Tom = `COMMAND_CHANNEL_ID` |
+| `PRICEWATCH_LOG_CHANNEL_ID` | Varning när en källa misslyckats fem omgångar i rad. Tom = bara i loggen |
+| `PRICEWATCH_MARKET_MINUTES` | Blocket och Tradera, standard 15 |
+| `PRICEWATCH_PRODUCT_MINUTES` | Produktsidor, standard 120 |
+| `PRICEWATCH_MAX_WATCHES` | Bevakningar per person, standard 10 |
+| `PRICEWATCH_AUCTION_HOURS`, `PRICEWATCH_NEW_LOW_DAYS` | Auktioner som slutar inom (6 h), fönstret för lägsta nypris (30 dagar) |
+
+Boten behöver *Send Messages* och *Embed Links* i #fynd, reservkanalen och loggkanalen. För DM behövs inget extra,
+men medlemmen måste tillåta DM från servermedlemmar.
+
+**Moderatorer** (*Hantera server*): `/bevaka-admin ta-bort användare id [anledning]` tar bort någons bevakning och
+skickar anledningen till ägaren, och `/bevaka-admin status` visar per källa senaste lyckade hämtning, antal fel,
+antal unika sökningar och antal bevakningar. Kommandona står inte i `/hjälp`.
 
 ## 4. Kör lokalt
 

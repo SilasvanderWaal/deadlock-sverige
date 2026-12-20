@@ -45,7 +45,7 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   Flask-hemsidan ska importera `db.py` och `stats.py` direkt, så håll dem fria från discord-importer.
 - `deadlock_api.py`: all kunskap om API:ets endpoints och fältnamn bor här och ingen annanstans.
 - `db.py`: SQLite-schema. Tabeller: `members` (discord_id ↔ account_id), `matches`, `ranks`, `hero_totals`, `profiles`, `patches`,
-  `mates` (lagkamrater per medlem, ≥ 3 matcher), `steam_names` (bara publikt visningsnamn), `heroes` och `items` (kataloger för hemsidan), `builds` (sparade builds), `item_stats_cache` (optimal build), `analytics_cache` (matchhjälpen), `match_cache` (matchsidans data), `match_players` (spelarna i `match_cache`), `player_cache` (spelaruppslag, en timme), `match_roster` och `roster_fetched` (alla tolv spelare i medlemmarnas matcher, för nemesis). Nya kolumner läggs till
+  `mates` (lagkamrater per medlem, ≥ 3 matcher), `steam_names` (bara publikt visningsnamn), `heroes` och `items` (kataloger för hemsidan), `builds` (sparade builds), `item_stats_cache` (optimal build), `analytics_cache` (matchhjälpen), `match_cache` (matchsidans data), `match_players` (spelarna i `match_cache`), `player_cache` (spelaruppslag, en timme), `match_roster` och `roster_fetched` (alla tolv spelare i medlemmarnas matcher, för nemesis), och prisbevakningens `watches`, `listings`, `listing_prices`, `watch_listings`, `user_listing_alerts`, `pw_source_health`, `pw_dm_blocked`. Nya kolumner läggs till
   med en migrering i `db.init()`, eftersom `CREATE TABLE IF NOT EXISTS` inte ändrar befintliga tabeller.
 - **Stackar och duos:** samma `match_id` räcker inte, medlemmar kan ha spelat mot varandra. Jämför alltid även
   `matches.team`. Duo- och stackstatistik räknas ur vår egen `matches` (komplett historik); `mate-stats` används bara
@@ -112,6 +112,19 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   **Counters** (`stats.counter_items`, samma rader, inga nya anrop): per fiende de items vars winrate mot heroen
   överstiger itemets egen allmänna winrate mest (itemet jämförs med sig självt, inte med sin tier), krympt mot den
   allmänna med `OPTIMAL_PRIOR`, lägre popularitetsspärr än buildet (`COUNTER_MIN_SHARE`), minst `COUNTER_MIN_MATCHES`.
+- **Prisbevakning (2026-12-20):** `/bevaka` (`cogs/pricewatch.py`) och paketet `pricewatch/` (ingen discord, som
+  `stats.py`), byggt ur prototypen pricewatch.zip. Kategorier, Blocket-underkategorier, Tradera-ID, uteslutningsord,
+  tillåtna butiker och län i `pricewatch/categories.json`. **Delad pollning:** `engine.plan_marketplaces` gör en
+  sökning per unik (källa, normaliserad fråga, underkategori, län); resultaten bedöms mot varje bevakning. Förra
+  priset läses för hela omgången **innan** något sparas (`store.snapshot`), annars missar bevakning två en sänkning.
+  "Redan aviserad" är per användare (`user_listing_alerts`), ett DM per (användare, annons), medianen per bevakning
+  ur `watch_listings`. **Ägarens beslut 2026-12-20:** produktsidor bara från butikerna i JSON-filen, https, inga
+  omdirigeringar ut (`fetchers.fetch_page`, boten kör i hemnätverket); inga `re:`-termer från Discord; alla på
+  servern får bevaka; 100 kr-golv. DM-knapparna är `DynamicItem` med id i custom_id (överlever omstarter).
+  `/bevaka-admin` har `default_permissions(manage_guild)`. Produktsidorna är kontrollerade mot riktiga sidor
+  2026-12-20 (fixturer i `tests/fixtures/pricewatch`): Inet och Webhallen saknar pris i HTML:en (JavaScript).
+  Blockets (`blocket-api`) och Traderas svar är **inte provkörda** (blockerade från utvecklingsmiljön): kolla
+  `/bevaka-admin status` efter driftsättning. Hemsidan läser aldrig prisbevakningens tabeller.
 - `cogs/deep.py`: `/hero` (ur `matches`), `/utmärkelser` (ur tabellen `scoreboard`, som fylls av
   `stats.refresh_scoreboards` i det timvisa jobbet: `len(stats.AWARDS)` × 3 perioder anrop, ~2 MB analytics-kvot styck).
 - `cogs/help.py`: `/hjälp` och `/help` listar kommandoträdet grupperat per cog. En ny cog behöver en rubrik i
