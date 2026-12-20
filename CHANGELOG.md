@@ -4,6 +4,11 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
+## 2026-12-20: /counters
+
+- Nytt kommando: `/counters hero fiende`. Välj heroen du spelar och heroen som förstör din match, så får du upp till fem items som går bättre än vanligt mot just den. Välj rankspann om du vill. Samma siffror som counters i Matchhjälpen på hemsidan, nu utan att du behöver alt-tabba mitt i en death.
+- Counters räknar nu bort hur matchupen går i stort. Förut blev listan tom mot alla heroes du redan har svårt mot, för då går ju allt sämre, och full av skräp mot dem du ändå vinner mot. Lite pinsamt för en ruta vars enda jobb är svåra matchups.
+
 ## 2026-12-13: Counters
 
 - Matchhjälpen har fått en ruta med counters: för varje fiende visas upp till tre items som vinner mer mot just den heroen än de brukar göra, till exempel "+6 pp". Statistik, inte facit, men bättre än att köpa samma build som du tappade med förra matchen.

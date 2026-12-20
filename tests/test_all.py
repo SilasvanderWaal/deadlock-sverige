@@ -1631,15 +1631,16 @@ def test_match_suggestion_against_lineup():
 
 
 def test_counter_items_lift_against_enemy():
-    items = {i: {"item_id": i, "tier": 2} for i in (1, 2, 3, 4, 5)}
+    items = {i: {"item_id": i, "tier": 2} for i in (1, 2, 3, 4, 5, 6)}
     general = [stat(1, 500, 1000, 100), stat(2, 500, 1000, 100), stat(3, 600, 1000, 100),
-               stat(4, 500, 1000, 100), stat(5, 20, 40, 100)]
+               stat(4, 500, 1000, 100), stat(5, 20, 40, 100), stat(6, 1400, 3000, 100)]
     matchup = [
         mstat(1, 20, 650, 1000, 100),   # +15 pp före krympning: tydlig counter
         mstat(2, 20, 80, 100, 100),     # 80 % på 100 matcher: krymps till 60 %, alltså +10 pp
         mstat(3, 20, 600, 1000, 100),   # samma som vanligt: ingen counter
         mstat(4, 20, 60, 90, 100),      # för få matcher
         mstat(5, 20, 900, 1000, 100),   # saknar vanlig winrate (för få matcher allmänt)
+        mstat(6, 20, 1205, 3000, 100),  # vanligt köp som går sämre: snittet mot fiende 20 blir 50 %, som allmänt
         mstat(1, 21, 400, 1000, 100),   # sämre mot fiende 21
         mstat(1, 99, 900, 1000, 100),   # fiende som inte är med
     ]
@@ -1651,6 +1652,18 @@ def test_counter_items_lift_against_enemy():
     assert round(picks[1]["lift"], 3) == 0.1
     assert stats.counter_items(general, None, [20], items) == []
     assert len(stats.counter_items(general, matchup, [20], items, limit=1)[0]["items"]) == 1
+
+
+def test_counter_items_ignore_the_matchup_itself():
+    """Mot en fiende där heroen förlorar går allt sämre; counters är det som går minst sämre än väntat."""
+    items = {i: {"item_id": i, "tier": 2} for i in (1, 2, 3)}
+    general = [stat(1, 5000, 10000, 100), stat(2, 5000, 10000, 100), stat(3, 5000, 10000, 100)]
+    hard = [mstat(1, 20, 4000, 10000, 100), mstat(2, 20, 4000, 10000, 100), mstat(3, 20, 4600, 10000, 100)]
+    found = stats.counter_items(general, hard, [20], items)
+    assert [p["item_id"] for p in found[0]["items"]] == [3], "46 % när snittet mot fienden är 42 %"
+    assert round(found[0]["items"][0]["base"], 2) == 0.42
+    easy = [mstat(i, 21, 6000, 10000, 100) for i in (1, 2, 3)]
+    assert stats.counter_items(general, easy, [21], items) == [], "lätt matchup gör inte allt till counters"
 
 
 def test_typical_items_prefers_core_items():
@@ -1686,7 +1699,7 @@ def test_match_helper_page():
         assert "Haze mot 1 fiende" in html and "Mot laget" in html and "Kopiera build" in html
         assert "Fienderna brukar köpa" in html and "Ditt lag brukar köpa" in html
         counters = html.split("<h2>Counters</h2>")[1].split("</section>")[0]
-        assert "Sköld" in counters and "+21 pp" in counters and "Kula" not in counters and "Glas" not in counters
+        assert "Sköld" in counters and "+19 pp" in counters and "Kula" not in counters and "Glas" not in counters
         assert len(calls) == 3
         client.get(url)
         assert len(calls) == 3, "allt cachat ett dygn"
@@ -1720,6 +1733,37 @@ def test_build_commands():
     i = interaction(ALVA)
     asyncio.run(Builds.delete.callback(cog, i, build_id))
     assert stats.saved_builds() == []
+
+
+def test_counters_command():
+    setup_site()
+    with db.connect() as c:
+        c.execute("INSERT INTO heroes (hero_id, name) VALUES (2, 'Seven')")
+    add_items((900, "Kula", 1, "weapon", 500), (901, "Sköld", 1, "vitality", 500), (902, "Glas", 4, "spirit", 6200))
+    def item_stats(params):
+        if params.get("bucket") == "enemy_hero":
+            return [mstat(901, 2, 7000, 10000, 100), mstat(900, 2, 4000, 10000, 100), mstat(902, 2, 500, 1000, 1500)]
+        return [stat(900, 600, 1000, 100), stat(901, 450, 1000, 120), stat(902, 500, 1000, 1500)]
+    from cogs.builds import Builds
+    cog = Builds.__new__(Builds)
+    cog.bot = MagicMock()
+    cog.bot.api = FakeAPI({deadlock_api.ITEM_STATS_PATH: item_stats})
+    i = interaction(ALVA)
+    asyncio.run(Builds.counters.callback(cog, i, "Haze", "Seven", None))
+    embed = i.followup.send.call_args.kwargs["embed"]
+    assert embed.title == "Counters mot Seven som Haze"
+    assert "**Sköld** +21 pp · 70 % mot Seven, väntat 48 % · 10 000 matcher" in embed.description
+    assert "Kula" not in embed.description and "Glas" not in embed.description
+    assert len(cog.bot.api.calls) == 2
+    i = interaction(ALVA)
+    asyncio.run(Builds.counters.callback(cog, i, "Haze", "Seven", None))
+    assert len(cog.bot.api.calls) == 2, "cachat ett dygn, samma cache som hemsidan"
+    i = interaction(ALVA)
+    asyncio.run(Builds.counters.callback(cog, i, "Haze", "Okänd", None))
+    assert "Ingen hero heter Okänd" in sent_text(i.response.send_message) and len(cog.bot.api.calls) == 2
+    i = interaction(ALVA)
+    asyncio.run(Builds.counters.callback(cog, i, "Seven", "Haze", None))  # inga matchup-rader för Seven mot Haze
+    assert "Inget item sticker ut" in i.followup.send.call_args.kwargs["embed"].description
 
 
 def test_resolve_account_handles_vanity_links():
