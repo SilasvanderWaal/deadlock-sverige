@@ -1794,21 +1794,22 @@ BUILD_MAX_ITEMS = 20         # per fas
 MAX_BUILDS_PER_MEMBER = 25
 
 
-def cached_item_stats(hero_id: int, bracket: str, now: int | None = None) -> list[dict] | None:
-    """Itemstatistiken om den hämtats senaste dygnet, annars None."""
+def cached_item_stats(hero_id: int, bracket: str, now: int | None = None,
+                      max_age: int | None = ITEM_STATS_MAX_AGE) -> list[dict] | None:
+    """Itemstatistiken om den hämtats senaste dygnet (`max_age=None`: hur gammal som helst), annars None."""
     now = now or int(time.time())
     with db.connect() as c:
         row = c.execute(
             "SELECT data FROM item_stats_cache WHERE hero_id = ? AND bracket = ? AND fetched_at > ?",
-            (hero_id, bracket, now - ITEM_STATS_MAX_AGE),
+            (hero_id, bracket, now - max_age if max_age is not None else 0),
         ).fetchone()
     return json.loads(row["data"]) if row else None
 
 
-async def fetch_item_stats(api, hero_id: int, bracket: str, now: int | None = None) -> list[dict]:
+async def fetch_item_stats(api, hero_id: int, bracket: str, now: int | None = None, quick: bool = False) -> list[dict]:
     """Hämtar och cachar global itemstatistik för en hero och ett rankspann (ett anrop)."""
     _, low, high = RANK_BRACKETS[bracket]
-    rows = await api.item_stats(hero_id, low, high)
+    rows = await (api.item_stats(hero_id, low, high, quick=True) if quick else api.item_stats(hero_id, low, high))
     with db.connect() as c:
         c.execute(
             "INSERT INTO item_stats_cache (hero_id, bracket, data, fetched_at) VALUES (?, ?, ?, ?) "
@@ -1958,11 +1959,11 @@ TEAM_SIZE = 6
 TYPICAL_ITEMS = 5
 
 
-def _cached_analytics(key: str, now: int | None = None) -> list[dict] | None:
+def _cached_analytics(key: str, now: int | None = None, max_age: int | None = ITEM_STATS_MAX_AGE) -> list[dict] | None:
     now = now or int(time.time())
     with db.connect() as c:
         row = c.execute("SELECT data FROM analytics_cache WHERE key = ? AND fetched_at > ?",
-                        (key, now - ITEM_STATS_MAX_AGE)).fetchone()
+                        (key, now - max_age if max_age is not None else 0)).fetchone()
     return json.loads(row["data"]) if row else None
 
 
@@ -1981,6 +1982,38 @@ async def matchup_item_stats(api, hero_id: int, bracket: str, now: int | None = 
         return cached
     _, low, high = RANK_BRACKETS[bracket]
     return _store_analytics(key, await api.item_stats(hero_id, low, high, bucket="enemy_hero"), now)
+
+
+async def counter_rows(api, hero_id: int, enemy_id: int, bracket: str,
+                       now: int | None = None) -> tuple[list[dict], list[dict]]:
+    """(allmänna rader, rader mot fienden) för /counters, där någon sitter och väntar.
+
+    Mot fienden används i första hand Matchhjälpens färska rader för alla fiender, annars ett eget anrop med bara den
+    fienden (`matchup:hero:fiende:rankspann`), som är mycket lättare för API:et. Båda anropen ger upp snabbt; svarar
+    API:et inte används äldre cachade rader, hur gamla de än är (itemstatistik rör sig långsamt). Finns inget alls
+    kastas felet vidare.
+    """
+    general = cached_item_stats(hero_id, bracket, now)
+    if general is None:
+        try:
+            general = await fetch_item_stats(api, hero_id, bracket, now, quick=True)
+        except Exception:
+            general = cached_item_stats(hero_id, bracket, now, max_age=None)
+            if general is None:
+                raise
+    full_key, key = f"matchup:{hero_id}:{bracket}", f"matchup:{hero_id}:{enemy_id}:{bracket}"
+    matchup = _cached_analytics(full_key, now)
+    if matchup is None:
+        matchup = _cached_analytics(key, now)
+    if matchup is None:
+        _, low, high = RANK_BRACKETS[bracket]
+        try:
+            matchup = _store_analytics(key, await api.item_stats(hero_id, low, high, enemy_hero_id=enemy_id, quick=True), now)
+        except Exception:
+            matchup = _cached_analytics(key, now, max_age=None) or _cached_analytics(full_key, now, max_age=None)
+            if matchup is None:
+                raise
+    return general, matchup
 
 
 async def typical_item_stats(api, bracket: str, now: int | None = None) -> list[dict]:

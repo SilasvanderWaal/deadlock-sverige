@@ -558,21 +558,31 @@ class DeadlockAPI:
         ]
 
     async def item_stats(self, hero_id: int | None, min_badge: int | None = None, max_badge: int | None = None,
-                         bucket: str | None = None) -> list[dict]:
+                         bucket: str | None = None, enemy_hero_id: int | None = None,
+                         quick: bool = False) -> list[dict]:
         """Global itemstatistik: [{item_id, wins, losses, matches, avg_buy_time_s}] (+ bucket om `bucket` anges).
 
         Badge-gränserna filtrerar på matchens snittrank (båda lagen), samma kodning som `badge` (tier·10 + division).
         bucket "enemy_hero" (kräver hero_id): en rad per item och hero i motståndarlaget, så att varje köp räknas en
         gång per fiende. bucket "hero" utan hero_id: en rad per item och köpande hero.
+        `enemy_hero_id`: bara matcher där den heron var fiende (`enemy_hero_ids`), raderna får den som bucket, alltså
+        samma form som en bucket ur "enemy_hero". Mycket lättare för API:et än alla fiender på en gång: den frågan gav
+        upprepade 504 i drift 2026-12-20. `quick`: för kommandon som någon väntar på, ger upp efter två korta försök.
         """
         params = {"hero_id": hero_id} if hero_id else {}
         if bucket:
             params["bucket"] = bucket
+        if enemy_hero_id:
+            params["enemy_hero_ids"] = enemy_hero_id
         if min_badge:
             params["min_average_badge"] = min_badge
         if max_badge:
             params["max_average_badge"] = max_badge
-        data = await self._get(ITEM_STATS_PATH, params)
+        data = await (self._get(ITEM_STATS_PATH, params, attempts=2, max_wait=5) if quick
+                      else self._get(ITEM_STATS_PATH, params))
+        if enemy_hero_id:
+            data = [{**r, "bucket": enemy_hero_id} for r in data or []]
+            bucket = "enemy_hero"
         return [
             {
                 "item_id": int(r["item_id"]), "wins": int(r.get("wins") or 0), "losses": int(r.get("losses") or 0),

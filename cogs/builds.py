@@ -129,8 +129,7 @@ class Builds(commands.Cog):
         bracket = rank.value if rank else "alla"
         await interaction.response.defer()
         try:
-            general = stats.cached_item_stats(me, bracket) or await stats.fetch_item_stats(self.bot.api, me, bracket)
-            matchup = await stats.matchup_item_stats(self.bot.api, me, bracket)
+            general, matchup = await stats.counter_rows(self.bot.api, me, enemy, bracket)
         except Exception:
             log.exception("Counters misslyckades för %s mot %s", me, enemy)
             await interaction.followup.send("Deadlock API svarar inte just nu. Försök igen om en stund.")
