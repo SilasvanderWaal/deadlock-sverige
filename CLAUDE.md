@@ -110,8 +110,11 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   lagkamratsfilter); de och fienderna visas med vad de brukar köpa (`bucket=hero`, `stats.typical_items`). Cachas
   ett dygn i `analytics_cache`: högst tre anrop per hero och rankspann och dygn, inga för en tom sida.
   **Counters** (`stats.counter_items`, samma rader, inga nya anrop): per fiende de items vars winrate mot heroen
-  överstiger itemets egen allmänna winrate mest (itemet jämförs med sig självt, inte med sin tier), krympt mot den
-  allmänna med `OPTIMAL_PRIOR`, lägre popularitetsspärr än buildet (`COUNTER_MIN_SHARE`), minst `COUNTER_MIN_MATCHES`.
+  överstiger itemets egen allmänna winrate mest (itemet jämförs med sig självt, inte med sin tier), med matchupens
+  egen förskjutning borträknad (snittet för alla köp mot fienden minus det allmänna; utan den blev svåra matchups tomma,
+  provkört live 2026-12-20), krympt mot den förväntade winraten med `OPTIMAL_PRIOR`, lägre popularitetsspärr än buildet (`COUNTER_MIN_SHARE`), minst `COUNTER_MIN_MATCHES`.
+  I Discord: `/counters hero fiende [rank]` (`cogs/builds.py`), samma beräkning och cache som Matchhjälpen
+  (`item_stats_cache` och `analytics_cache`), upp till `COUNTERS_LIMIT` = 5 items, länk till Matchhjälpen med `SITE_URL`.
 - **Prisbevakning (2026-12-20):** `/bevaka` (`cogs/pricewatch.py`) och paketet `pricewatch/` (ingen discord, som
   `stats.py`), byggt ur prototypen pricewatch.zip. Kategorier, Blocket-underkategorier, Tradera-ID, uteslutningsord,
   tillåtna butiker och län i `pricewatch/categories.json`. **Delad pollning:** `engine.plan_marketplaces` gör en

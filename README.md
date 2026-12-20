@@ -32,6 +32,7 @@
 | `/build-spara länk [namn]` | Sparar ett build från byggaren på hemsidan (Builds → Gör ett eget) |
 | `/builds [hero] [medlem]` | Sparade builds, med länkar till hemsidan om `SITE_URL` är satt |
 | `/build-ta-bort nummer` | Tar bort ett build du själv sparat |
+| `/counters hero fiende [rank]` | Upp till fem items som går bättre än vanligt mot fienden, ur samma statistik som Matchhjälpen |
 | `/bevaka lägg-till kategori [ort]` | Ny prisbevakning på gaming-prylar (Blocket, Tradera, Prisjakt och butiker). Resten fylls i i en ruta |
 | `/bevaka redigera id [kategori] [ort]`, `lista`, `ta-bort id`, `pausa id`, `återuppta id` | Dina bevakningar. Fynd kommer som DM |
 
@@ -131,7 +132,7 @@ Varje sorts automatiskt inlägg kan få en egen kanal. Boten behöver *Send Mess
 | `BETS_CHANNEL_ID` | Avgjorda bets, veckopengen, veckans utmaningar och klarade utmaningar |
 | `ACHIEVEMENTS_CHANNEL_ID` | Veckans prestationsroller |
 | `CHANGELOG_CHANNEL_ID` | Patch notes för boten och hemsidan, ur `CHANGELOG.md` (ingen reservkanal: tom = postas inte) |
-| `SITE_URL` | Hemsidans adress som medlemmarna når den på (t.ex. `http://192.168.1.20:8000`). Ger länkar till sparade builds i `/builds` och `/build-spara` |
+| `SITE_URL` | Hemsidans adress som medlemmarna når den på (t.ex. `http://192.168.1.20:8000`). Ger länkar till sparade builds i `/builds` och `/build-spara` och till Matchhjälpen i `/counters` |
 
 En kanal som inte är inställd faller tillbaka på `REPORT_CHANNEL_ID`, och sedan på `MATCH_CHANNEL_ID`. Utan någon
 av dem postas inget automatiskt, men kommandona fungerar ändå.

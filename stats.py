@@ -2042,27 +2042,38 @@ COUNTER_MIN_SHARE = 0.03     # lägre spärr än optimal build: counters är oft
 COUNTER_MIN_LIFT = 0.01      # minst en procentenhet bättre än itemets vanliga winrate
 
 
+def _pooled_winrate(rows: list[dict]) -> float:
+    """Vinster delat med matcher över alla rader (köp), alltså snittet viktat efter hur ofta itemen köps."""
+    matches = sum(r["matches"] for r in rows)
+    return sum(r["wins"] for r in rows) / matches if matches else 0.0
+
+
 def counter_items(general_rows: list[dict], matchup_rows: list[dict] | None, enemy_ids: list[int],
                   items: dict[int, dict], limit: int = COUNTERS_PER_ENEMY) -> list[dict]:
     """Counters: per fiende de items vars winrate stiger mest mot just den heroen jämfört med itemets vanliga winrate.
 
     Itemet jämförs med sig självt, så att dyra items (som köps av lag som redan vinner) inte ser bra ut av den
-    anledningen. Små urval dras mot itemets vanliga winrate (OPTIMAL_PRIOR). Inga nya anrop: samma rader som buildet.
+    anledningen. Matchupen i stort räknas bort: går heroen fem procentenheter sämre mot fienden går nästan alla items
+    det också, så itemets förväntade winrate (`base`) flyttas lika mycket som snittet för alla köp mot fienden.
+    Utan det blev listan tom för varje svår matchup och full för varje lätt (Haze mot Seven, live 2026-12-20).
+    Små urval dras mot den förväntade winraten (OPTIMAL_PRIOR). Inga nya anrop: samma rader som buildet.
     [{hero_id, items: [{item_id, lift, winrate, base, matches}]}] i fiendernas ordning, fiender utan counters utelämnas.
     """
-    base = {r["item_id"]: r["wins"] / r["matches"] for r in general_rows if r["matches"] >= OPTIMAL_MIN_MATCHES}
+    base = {r["item_id"]: r["wins"] / r["matches"] for r in general_rows
+            if r["matches"] >= OPTIMAL_MIN_MATCHES and r["item_id"] in items}
+    general_avg = _pooled_winrate([r for r in general_rows if r["item_id"] in base])
     out = []
     for enemy in dict.fromkeys(enemy_ids):
-        rows = [r for r in matchup_rows or [] if r.get("bucket") == enemy and r["item_id"] in items
-                and r["item_id"] in base]
+        rows = [r for r in matchup_rows or [] if r.get("bucket") == enemy and r["item_id"] in base]
         if not rows:
             continue
+        shift = _pooled_winrate(rows) - general_avg
         popular = max(r["matches"] for r in rows)
         found = []
         for r in rows:
             if r["matches"] < COUNTER_MIN_MATCHES or r["matches"] < COUNTER_MIN_SHARE * popular:
                 continue
-            usual = base[r["item_id"]]
+            usual = base[r["item_id"]] + shift
             shrunk = (r["wins"] + OPTIMAL_PRIOR * usual) / (r["matches"] + OPTIMAL_PRIOR)
             if shrunk - usual >= COUNTER_MIN_LIFT:
                 found.append({"item_id": r["item_id"], "lift": shrunk - usual, "winrate": r["wins"] / r["matches"],
