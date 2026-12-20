@@ -69,7 +69,7 @@ async def fetch_page(client: httpx.AsyncClient, url: str, *, tries: int = 3, sle
                     if r.status_code == 429 or r.status_code >= 500:
                         raise httpx.HTTPStatusError(f"HTTP {r.status_code}", request=r.request, response=r)
                     if r.status_code >= 400:
-                        raise FetchError(f"HTTP {r.status_code}")
+                        raise FetchError(f"HTTP {r.status_code}{block_hint(r)}")
                     body = bytearray()
                     async for chunk in r.aiter_bytes():
                         body.extend(chunk)
@@ -83,6 +83,20 @@ async def fetch_page(client: httpx.AsyncClient, url: str, *, tries: int = 3, sle
         else:
             raise FetchError(str(last))
     raise FetchError("för många omdirigeringar")
+
+
+def block_hint(r: httpx.Response) -> str:
+    """Säger vem som svarade, så att /bevaka-admin status visar om det är en bot-spärr framför butiken."""
+    server = r.headers.get("server", "").lower()
+    if "cf-ray" in r.headers or "cloudflare" in server:
+        return ", Cloudflare"
+    if "akamai" in server or "akamai-grn" in r.headers:
+        return ", Akamai"
+    if r.headers.get("x-datadome") or "datadome" in r.headers.get("set-cookie", "").lower():
+        return ", DataDome"
+    if server:
+        return f", server {server[:30]}"
+    return ""
 
 
 def parse_price(value) -> int | None:

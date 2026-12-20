@@ -517,6 +517,18 @@ async def test_pw_fetch_page_redirects_stay_on_allowed_shops():
             pass
 
 
+async def test_pw_fetch_page_names_bot_wall():
+    def handler(request: httpx.Request):
+        return httpx.Response(403, headers={"server": "cloudflare", "cf-ray": "abc"}, text="nope")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        try:
+            await fetch_page(client, "https://www.prisjakt.nu/produkt.php?p=1", sleep=_no_sleep)
+            raise AssertionError("403 ska ge FetchError")
+        except FetchError as e:
+            assert str(e) == "HTTP 403, Cloudflare", e
+
+
 def test_pw_tradera_parse():
     data = {"items": [
         {"id": 1, "shortDescription": "RTX 3080", "buyItNowPrice": 4200, "itemType": "PureBuyItNow",
