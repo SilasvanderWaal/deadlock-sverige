@@ -134,7 +134,8 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   produktsidans nyckel, matchas bara på include/exclude, och högst `engine.LIST_MAX_ALERTS` = 3 DM per lista och
   omgång (resten markeras som aviserade).
   Blockets (`blocket-api`) och Traderas svar är **inte provkörda** (blockerade från utvecklingsmiljön): kolla
-  `/bevaka-admin status` efter driftsättning. Hemsidan läser aldrig prisbevakningens tabeller.
+  `/bevaka-admin status` efter driftsättning. Hemsidan läser aldrig prisbevakningens tabeller. **Prisbevakningen får
+  inga punkter i `CHANGELOG.md`** (ägarens beslut 2026-12-20), varken nya funktioner eller ändringar.
 - `cogs/deep.py`: `/hero` (ur `matches`), `/utmärkelser` (ur tabellen `scoreboard`, som fylls av
   `stats.refresh_scoreboards` i det timvisa jobbet: `len(stats.AWARDS)` × 3 perioder anrop, ~2 MB analytics-kvot styck).
 - `cogs/help.py`: `/hjälp` och `/help` listar kommandoträdet grupperat per cog. En ny cog behöver en rubrik i

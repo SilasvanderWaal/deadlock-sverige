@@ -4,17 +4,6 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
-## 2026-12-20: Prisjakt-listor i /bevaka
-
-- I rutan för länkar kan du nu också klistra in en filtrerad lista från Prisjakt, till exempel alla DDR5 på 32 GB med CL30. Boten håller koll på de billigaste i listan och säger till när någon av dem når ditt målpris eller sitt lägsta pris på en månad. Högst tre DM per lista åt gången, för ingen behöver 44 RAM-sticker i inkorgen.
-
-## 2026-12-20: Prisbevakning
-
-- **/bevaka lägg-till** bevakar gaming-prylar åt dig: grafikkort, datorer, kringutrustning, konsoler och gamingmöbler. Boten letar på Blocket, Tradera, Prisjakt och i butikerna, och skickar ett DM när något är billigt nog. Fyndet gör dig inte bättre på spelet, men det gör dig fattigare snabbare.
-- Du väljer kategori och län, och fyller i sökord, ord som måste finnas eller inte får finnas, målpris och länkar till produktsidor. Boten säger direkt om en länk fungerar.
-- DM kommer när priset når ditt mål, när en annons ligger klart under vad samma pryl brukar kosta, när en Tradera-auktion snart slutar billigt, eller när nypriset är det lägsta på en månad. Samma annons får du bara igen om priset sjunker.
-- I DM:et kan du dela fyndet i #fynd, tysta annonsen eller pausa bevakningen. **/bevaka lista** visar dina bevakningar och lägsta priset hittills. Högst tio var, så att ingen bevakar elva grafikkort samtidigt.
-
 ## 2026-12-20: /counters, nu utan kafferast
 
 - `/counters` kunde stå och tänka i fyra minuter när Deadlock API var segt och sedan ge upp ändå. Nu frågar boten bara om fienden du valt, vilket är mycket lättare, och ger upp efter några sekunder. Har den räknat på samma matchup förut får du de siffrorna i stället för ett felmeddelande.
