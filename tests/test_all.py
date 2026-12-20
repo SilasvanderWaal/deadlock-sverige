@@ -1741,8 +1741,11 @@ def test_counters_command():
         c.execute("INSERT INTO heroes (hero_id, name) VALUES (2, 'Seven')")
     add_items((900, "Kula", 1, "weapon", 500), (901, "Sköld", 1, "vitality", 500), (902, "Glas", 4, "spirit", 6200))
     def item_stats(params):
-        if params.get("bucket") == "enemy_hero":
-            return [mstat(901, 2, 7000, 10000, 100), mstat(900, 2, 4000, 10000, 100), mstat(902, 2, 500, 1000, 1500)]
+        assert "bucket" not in params, "bara den valda fienden, inte alla fiender på en gång"
+        if params.get("enemy_hero_ids") == 2:   # API:et svarar utan bucket när man filtrerar på fiende
+            return [stat(901, 7000, 10000, 100), stat(900, 4000, 10000, 100), stat(902, 500, 1000, 1500)]
+        if params.get("enemy_hero_ids"):
+            return []
         return [stat(900, 600, 1000, 100), stat(901, 450, 1000, 120), stat(902, 500, 1000, 1500)]
     from cogs.builds import Builds
     cog = Builds.__new__(Builds)
@@ -1764,6 +1767,36 @@ def test_counters_command():
     i = interaction(ALVA)
     asyncio.run(Builds.counters.callback(cog, i, "Seven", "Haze", None))  # inga matchup-rader för Seven mot Haze
     assert "Inget item sticker ut" in i.followup.send.call_args.kwargs["embed"].description
+
+
+def test_counter_rows_survive_a_busy_api():
+    """504 från API:et: snabbt uppgivet, äldre cache används, och Matchhjälpens rader återanvänds."""
+    setup_site()
+    general = [stat(900, 600, 1000, 100)]
+    vs = [stat(900, 700, 1000, 100)]
+    ok = FakeAPI({deadlock_api.ITEM_STATS_PATH: lambda p: vs if p.get("enemy_hero_ids") else general})
+    g, m = asyncio.run(stats.counter_rows(ok, 1, 2, "alla", now=NOW))
+    assert g == general and m[0]["bucket"] == 2 and len(ok.calls) == 2
+
+    class Busy(FakeAPI):
+        async def _get(self, path, params=None, attempts=4, max_wait=60):
+            self.calls.append((path, attempts, max_wait))
+            raise RuntimeError("API:et är upptaget")
+    busy = Busy()
+    later = NOW + 3 * stats.ITEM_STATS_MAX_AGE
+    g, m = asyncio.run(stats.counter_rows(busy, 1, 2, "alla", now=later))
+    assert g == general and m[0]["wins"] == 700, "gammal cache är bättre än inget"
+    assert busy.calls and all(c[1:] == (2, 5) for c in busy.calls), "ger upp snabbt när någon väntar"
+    try:
+        asyncio.run(stats.counter_rows(busy, 1, 3, "alla", now=later))
+        raise AssertionError("ingen cache för fiende 3: felet ska fram")
+    except RuntimeError:
+        pass
+    stats._store_analytics("matchup:1:alla", [mstat(900, 3, 100, 1000, 100)], now=later)
+    asyncio.run(stats.fetch_item_stats(ok, 1, "alla", now=later))
+    nothing = FakeAPI()   # varje anrop vore ett fel
+    g, m = asyncio.run(stats.counter_rows(nothing, 1, 3, "alla", now=later + 60))
+    assert m[0]["bucket"] == 3 and nothing.calls == [], "Matchhjälpens färska rader för alla fiender räcker"
 
 
 def test_resolve_account_handles_vanity_links():

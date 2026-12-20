@@ -4,6 +4,10 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
+## 2026-12-20: /counters, nu utan kafferast
+
+- `/counters` kunde stå och tänka i fyra minuter när Deadlock API var segt och sedan ge upp ändå. Nu frågar boten bara om fienden du valt, vilket är mycket lättare, och ger upp efter några sekunder. Har den räknat på samma matchup förut får du de siffrorna i stället för ett felmeddelande.
+
 ## 2026-12-20: /counters
 
 - Nytt kommando: `/counters hero fiende`. Välj heroen du spelar och heroen som förstör din match, så får du upp till fem items som går bättre än vanligt mot just den. Välj rankspann om du vill. Samma siffror som counters i Matchhjälpen på hemsidan, nu utan att du behöver alt-tabba mitt i en death.
