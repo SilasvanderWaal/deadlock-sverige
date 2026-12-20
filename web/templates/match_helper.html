@@ -112,7 +112,7 @@
       <section class="panel helper__counters">
         <header class="panel__head">
           <h2>Counters</h2>
-          <p class="muted">Items som vinner mer mot just den heroen än de brukar göra.</p>
+          <p class="muted">Items som vinner mer mot just den heroen än de brukar göra, med hänsyn till hur matchupen går i stort.</p>
         </header>
         {% if counters %}
           <ul class="typical-list">
@@ -121,7 +121,7 @@
                 {{ hero_chip(c.hero_id) }}
                 <span class="counters">
                   {% for it in c["items"] %}
-                    <span class="counter" title="{{ it.name }}: {{ '%.0f'|format(100 * it.winrate) }} % mot heroen, {{ '%.0f'|format(100 * it.base) }} % annars">
+                    <span class="counter" title="{{ it.name }}: {{ '%.0f'|format(100 * it.winrate) }} % mot heroen, väntat {{ '%.0f'|format(100 * it.base) }} %">
                       {{ item_icon(it, 28) }}
                       <span class="counter__text"><span class="counter__name">{{ it.name }}</span>
                         <span class="counter__meta"><strong class="counter__lift">+{{ '%.0f'|format(100 * it.lift) }} pp</strong> · {{ '{:,}'.format(it.matches).replace(',', ' ') }} matcher</span></span>

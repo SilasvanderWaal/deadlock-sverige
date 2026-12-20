@@ -3,10 +3,8 @@
 Hemsidan har ingen inloggning (ägarens beslut 2026-12-13), så den sparar inget själv: byggaren lägger buildet i
 länken, och /build-spara tar emot länken. Bara den som sparade ett build kan ta bort det.
 """
-from urllib.parse import parse_qs, urlsplit
-
 import logging
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import discord
 from discord import app_commands
@@ -58,7 +56,7 @@ def counters_text(found: list[dict], items: dict[int, dict], enemy: str) -> str:
         name = discord.utils.escape_markdown(items[it["item_id"]]["name"])
         matches = f"{it['matches']:,}".replace(",", " ")
         lines.append(f"{i}. **{name}** +{100 * it['lift']:.0f} pp · {100 * it['winrate']:.0f} % mot {enemy}, "
-                     f"{100 * it['base']:.0f} % annars · {matches} matcher")
+                     f"väntat {100 * it['base']:.0f} % · {matches} matcher")
     return "\n".join(lines)
 
 
@@ -149,7 +147,8 @@ class Builds(commands.Cog):
                     f"eller så är det bara att spela bättre. Vi vet vilket det brukar vara.")
         embed = discord.Embed(title=f"Counters mot {theirs} som {mine}", description=text, color=COLOR,
                               url=helper_url(mine, theirs, bracket))
-        embed.set_footer(text=f"{label}. Jämfört med itemets egen winrate i alla {mine}-matcher, i procentenheter. "
+        embed.set_footer(text=f"{label}. Jämfört med itemets egen winrate i alla {mine}-matcher, justerat för hur {mine} brukar gå "
+                              f"mot {theirs}, i procentenheter. "
                               f"Statistik, inte facit.")
         image = heroes[enemy].get("image")
         if image:
