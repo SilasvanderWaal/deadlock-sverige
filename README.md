@@ -167,10 +167,13 @@ Utan "måste finnas" måste alla ord i en sökning finnas i annonsens titel.
 | Läge | Regel |
 |---|---|
 | Begagnat, fast pris | vid eller under målpriset för begagnat |
-| Begagnat, fast pris | minst 20 % under medianen av bevakningens senaste annonser (kräver 5 annonser; bud räknas inte) |
+| Begagnat, fast pris, utan begagnat-mål | minst 20 % under medianen av bevakningens senaste annonser (kräver 5 annonser; bud räknas inte) |
 | Sänkt pris | igen, om det nya priset fortfarande är ett fynd |
 | Tradera-auktion | nästa bud under målpriset och auktionen slutar inom `PRICEWATCH_AUCTION_HOURS` (en gång per auktion) |
-| Nytt | vid eller under målpriset för nytt, eller lägsta priset på `PRICEWATCH_NEW_LOW_DAYS` dagar, i lager |
+| Nytt | vid eller under målpriset för nytt, i lager; utan nypris-mål lägsta priset på `PRICEWATCH_NEW_LOW_DAYS` dagar |
+
+Ett målpris är ett tak: inget över det skickas, hur billigt det än är mot medianen. Blocket och Tradera räknas
+alltid som begagnat, butikerna och Prisjakt som nytt.
 
 Samma annons skickas aldrig två gånger till samma person om inte priset sjunker. Matchar två av ens bevakningar
 samma annons blir det ett DM. Knapparna i DM:et: **Dela i #fynd**, **Inte intresserad** (tystar annonsen),
