@@ -39,6 +39,9 @@ def evaluate(
     if l.condition == "new":
         if w.max_price_new is not None and l.price <= w.max_price_new:
             return Deal(l, w, f"Nytt: {fmt(l.price)}, under ditt mål {fmt(w.max_price_new)}{drop}")
+        # Målpriset är ett tak (Silas 2026-12-25): "lägsta på länge" gäller bara bevakningar utan nypris-mål.
+        if w.max_price_new is not None:
+            return None
         if ctx.window_min is not None and ctx.history_points >= 2 and l.price < ctx.window_min:
             return Deal(l, w, f"Nytt: lägsta priset på länge, {fmt(l.price)} (förra lägsta {fmt(ctx.window_min)})")
         return None
@@ -58,6 +61,9 @@ def evaluate(
     if w.max_price_used is not None and l.price <= w.max_price_used:
         return Deal(l, w, f"Begagnat: {fmt(l.price)}, under ditt mål {fmt(w.max_price_used)}{drop}")
 
+    # Samma sak här: med ett begagnat-mål skickas inget över det, hur billigt det än är mot medianen.
+    if w.max_price_used is not None:
+        return None
     if w.below_median_pct and ctx.used_median and ctx.used_count >= min_median_samples:
         threshold = ctx.used_median * (1 - w.below_median_pct / 100)
         if l.price <= threshold:

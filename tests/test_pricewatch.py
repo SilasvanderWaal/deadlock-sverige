@@ -256,6 +256,31 @@ async def test_pw_auction_only_when_ending_soon():
     assert await e.run_marketplaces() == []  # bara en gång per auktion
 
 
+async def test_pw_new_low_without_target():
+    pw_reset()
+    url = "https://www.prisjakt.nu/produkt.php?p=1"
+    add_watch(ANNA, "datordelar", "n", "rtx 4070", urls=url)
+    price = {"p": 6200}
+    src = FakeSources(products={url: lambda: Listing("prisjakt", url, "RTX 4070", price["p"], url, "new")})
+    e = engine(src)
+    for p in (6200, 6100):
+        price["p"] = p
+        assert await e.run_products() == []
+    price["p"] = 5900
+    alerts = await e.run_products()
+    assert len(alerts) == 1 and "lägsta priset på länge" in alerts[0].deals[0].reason
+
+
+async def test_pw_used_target_caps_median_rule():
+    pw_reset()
+    add_watch(ANNA, "datordelar", "m", "rtx 3080", terms="3080", targets="begagnat 3000")
+    src = FakeSources(blocket={("rtx 3080", "DATORER"): [ad(i, 6000) for i in range(6)]})
+    e = engine(src)
+    assert await e.run_marketplaces() == []
+    src.b[("rtx 3080", "DATORER")] = [ad(99, 4000)]  # 33 % under medianen men över målet
+    assert await e.run_marketplaces() == []
+
+
 async def test_pw_auctions_excluded_from_median():
     pw_reset()
     w = add_watch(ANNA, "datordelar", "g", "rtx 3080", terms="3080")
@@ -276,10 +301,8 @@ async def test_pw_new_price_target_and_new_low():
     assert await e.run_products() == []
     price["p"] = 6100
     assert await e.run_products() == []
-    price["p"] = 5900
-    alerts = await e.run_products()
-    assert len(alerts) == 1 and "lägsta priset på länge" in alerts[0].deals[0].reason
-    send_all(alerts)
+    price["p"] = 5900  # lägsta på länge men över målet: målet är ett tak
+    assert await e.run_products() == []
     price["p"] = 4990
     alerts = await e.run_products()
     assert len(alerts) == 1 and "under ditt mål" in alerts[0].deals[0].reason
