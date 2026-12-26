@@ -122,6 +122,16 @@ INSPECT_CUSTOM = {  # custom_user_stats: spelets egna mätare, med namn som inte
 INSPECT_SERIES = ("net_worth", "kills", "deaths", "player_damage", "player_healing", "last_hits")
 
 
+def _stat(p: dict, fs: dict, key: str) -> int:
+    """Spelarens siffra från matchens topp, final_stats bara om den saknas helt.
+
+    Topp-värdet stämmer med matchhistoriken och dödsloggen; final_stats kan ligga en eller två över (match
+    144606392: 16/0/22 överallt utom final_stats, som säger 1 death). Med `or` blev en nolla därför final_stats.
+    """
+    value = p.get(key)
+    return int(value if value is not None else fs.get(key) or 0)
+
+
 def _inspect_match(m: dict) -> dict:
     players = []
     for p in m.get("players", []):
@@ -133,10 +143,10 @@ def _inspect_match(m: dict) -> dict:
             "slot": p.get("player_slot"),
             "team": _team(p.get("team")),
             "hero_id": p.get("hero_id"),
-            "kills": int(p.get("kills") or fs.get("kills") or 0),
-            "deaths": int(p.get("deaths") or fs.get("deaths") or 0),
-            "assists": int(p.get("assists") or fs.get("assists") or 0),
-            "net_worth": int(p.get("net_worth") or fs.get("net_worth") or 0),
+            "kills": _stat(p, fs, "kills"),
+            "deaths": _stat(p, fs, "deaths"),
+            "assists": _stat(p, fs, "assists"),
+            "net_worth": _stat(p, fs, "net_worth"),
             "last_hits": int(p.get("last_hits") or 0),
             "denies": int(p.get("denies") or 0),
             "abandon_s": int(p.get("abandon_match_time_s") or 0),
