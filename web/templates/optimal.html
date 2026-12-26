@@ -35,8 +35,9 @@
   {{ build.actions(b) }}
   {{ build.phases(b, stats=true) }}
   <p class="muted board__note">
-    Så väljs items: winrate jämförs med andra items i samma tier, eftersom dyra items köps av lag som redan vinner.
-    Siffran efter winraten är skillnaden mot tierns snitt i procentenheter. Items med få köp dras mot snittet
+    Så väljs items: winrate jämförs med andra items i samma tier som köps ungefär lika sent, eftersom dyra items köps
+    av lag som redan vinner och ett billigt item som köps sent mest köps i matcher som redan hållit länge.
+    Siffran efter winraten är skillnaden mot det snittet i procentenheter. Items med få köp dras mot snittet
     (som om de hade {{ prior }} matcher till med snittets winrate), och sällsynta köp räknas inte. Fasen kommer från
     när items köps i snitt. {{ result.considered }} items var med i urvalet. Winrate är inte orsak och verkan: ett
     item kan vinna för att bra spelare köper det. Uppdateras högst en gång per dygn.

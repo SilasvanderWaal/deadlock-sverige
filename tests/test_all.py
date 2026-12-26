@@ -1517,6 +1517,22 @@ def test_optimal_build_compares_within_tier():
         stats.OPTIMAL_SIZES["late"] = old
 
 
+def test_optimal_build_compares_within_tier_and_phase():
+    """Ett billigt item som köps sent jämförs med andra sena köp i samma tier, inte med tierns tidiga köp."""
+    items = {i: {"item_id": i, "tier": t, "name": str(i)} for i, t in ((1, 2), (2, 2), (3, 2), (4, 2), (5, 1))}
+    rows = [
+        stat(1, 500, 1000, 300),    # tier 2, tidigt, 50 %
+        stat(2, 500, 1000, 400),
+        stat(3, 580, 1000, 1500),   # tier 2, sent, 58 %: såg ut som +6 pp mot hela tiern
+        stat(4, 540, 1000, 1600),   # tier 2, sent, 54 %: under de andra sena köpen
+        stat(5, 600, 1000, 1400),   # ensam i tier 1 sent: inget att jämföra med
+    ]
+    late = {s["item_id"]: s for s in stats.optimal_build(rows, items)["phases"]["late"]}
+    assert late[3]["edge"] > 0 > late[4]["edge"]
+    assert late[3]["edge"] < 0.02, "jämförs med sena köp (56 %), inte med hela tiern (53 %)"
+    assert abs(late[5]["edge"]) < 1e-9
+
+
 def test_parse_build_and_params_round_trip():
     heroes = {1: {"name": "Haze"}, 7: {"name": "Mo & Krill"}}
     items = {900: {}, 901: {}, 902: {}}

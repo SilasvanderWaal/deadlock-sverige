@@ -1788,7 +1788,7 @@ ITEM_STATS_MAX_AGE = 86400   # global statistik rör sig långsamt: ett anrop pe
 BUILD_PHASES = ("early", "mid", "late")
 PHASE_LIMITS = (600, 1200)   # snittköptid i sekunder: före 10 min early, före 20 min mid, annars late
 OPTIMAL_SIZES = {"early": 6, "mid": 5, "late": 5}
-OPTIMAL_PRIOR = 200          # matcher: små urval dras mot tierns snitt, så att 12 matcher med 80 % inte vinner
+OPTIMAL_PRIOR = 200          # matcher: små urval dras mot gruppens snitt (tier och fas), så att 12 matcher med 80 % inte vinner
 OPTIMAL_MIN_MATCHES = 50
 OPTIMAL_MIN_SHARE = 0.10     # minst en tiondel så populär som tierns mest köpta item
 BUILD_MAX_ITEMS = 20         # per fas
@@ -1827,23 +1827,29 @@ def _phase(buy_time_s: float) -> str:
 def optimal_build(rows: list[dict], items: dict[int, dict]) -> dict:
     """Bästa items per fas ur global itemstatistik för en hero.
 
-    Winrate jämförs inom samma tier: dyra items köps av lag som redan vinner, så en rå winrate gör alltid late game-items
-    till de "bästa". Små urval dras mot tierns snitt (OPTIMAL_PRIOR), och nischade köp (under OPTIMAL_MIN_SHARE av tierns
-    mest köpta) räknas inte. Fasen bestäms av snittköptiden, och ordningen i fasen av köptiden.
+    Winrate jämförs inom samma tier och fas: dyra items köps av lag som redan vinner, så en rå winrate gör alltid late
+    game-items till de "bästa". Av samma skäl ser ett billigt item som köps sent bättre ut än det är (matchen har ju
+    redan hållit i 25 minuter), så det jämförs med andra items i samma tier som också köps sent, inte med tierns
+    tidiga köp. Ensamt i sin grupp får ett item edge 0: det finns inget att jämföra med. Små urval dras mot gruppens
+    snitt (OPTIMAL_PRIOR), och nischade köp (under OPTIMAL_MIN_SHARE av tierns mest köpta) räknas inte. Fasen bestäms
+    av snittköptiden, och ordningen i fasen av köptiden.
     {phases: {early|mid|late: [{item_id, matches, winrate, edge, buy_time_s}]}, matches, considered}
     """
     rows = [r for r in rows if r["item_id"] in items and r["matches"] > 0]
-    tiers: dict = {}
+    top: dict = {}      # tier -> mest köpta itemets matcher (popularitetsspärren gäller hela tiern)
+    groups: dict = {}   # (tier, fas) -> {wins, matches}: jämförelsegruppen för winrate
     for r in rows:
-        t = tiers.setdefault(items[r["item_id"]].get("tier") or 0, {"wins": 0, "matches": 0, "top": 0})
-        t["wins"] += r["wins"]
-        t["matches"] += r["matches"]
-        t["top"] = max(t["top"], r["matches"])
+        tier = items[r["item_id"]].get("tier") or 0
+        top[tier] = max(top.get(tier, 0), r["matches"])
+        g = groups.setdefault((tier, _phase(r["avg_buy_time_s"])), {"wins": 0, "matches": 0})
+        g["wins"] += r["wins"]
+        g["matches"] += r["matches"]
     scored = []
     for r in rows:
-        t = tiers[items[r["item_id"]].get("tier") or 0]
-        base = t["wins"] / t["matches"]
-        if r["matches"] < OPTIMAL_MIN_MATCHES or r["matches"] < OPTIMAL_MIN_SHARE * t["top"]:
+        tier = items[r["item_id"]].get("tier") or 0
+        g = groups[(tier, _phase(r["avg_buy_time_s"]))]
+        base = g["wins"] / g["matches"]
+        if r["matches"] < OPTIMAL_MIN_MATCHES or r["matches"] < OPTIMAL_MIN_SHARE * top[tier]:
             continue
         shrunk = (r["wins"] + OPTIMAL_PRIOR * base) / (r["matches"] + OPTIMAL_PRIOR)
         scored.append({"item_id": r["item_id"], "matches": r["matches"], "winrate": r["wins"] / r["matches"],

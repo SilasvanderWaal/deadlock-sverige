@@ -99,10 +99,10 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   `/build-spara länk` i Discord (`cogs/builds.py`, tabellen `builds`, max `MAX_BUILDS_PER_MEMBER`, bara ägaren tar
   bort). Hemsidan visar upphovspersonens namn bara för offentliga medlemmar (`stats.site_builds`). Optimal build
   (`stats.optimal_build`): global `/v1/analytics/item-stats` per hero och rankspann (`RANK_BRACKETS`), ett anrop per
-  par och dygn (`item_stats_cache`, hämtas vid sidvisning). Winrate jämförs **inom samma tier** (dyra items köps av
-  lag som redan vinner), små urval dras mot snittet (`OPTIMAL_PRIOR`), nischköp räknas inte, fasen kommer från
-  snittköptiden. Endpointens parametrar och fält är lästa ur API:ets källkod, **inte provkörda** (API:et var
-  blockerat från utvecklingsmiljön 2026-12-13): kör `scripts/probe.py` eller öppna en optimal-sida efter driftsättning.
+  par och dygn (`item_stats_cache`, hämtas vid sidvisning). Winrate jämförs **inom samma tier och fas** (dyra items köps av
+  lag som redan vinner, billiga items som köps sent köps i matcher som redan hållit länge), små urval dras mot snittet (`OPTIMAL_PRIOR`), nischköp räknas inte, fasen kommer från
+  snittköptiden. Endpointens parametrar och fält är **provkörda mot riktiga API:et 2026-12-20** (svaret har även `players`, `sold`
+  och säljtider). Ungefär 78 % av matcherna saknar snittrank, så "Alla ranker" är mer än de tre spannen tillsammans.
   `SITE_URL` (valfri) ger länkar i `/builds`.
   **Matchhjälpen** `/matchhjalp?du=&fiende=&lag=&rank=` (allt i länken): `stats.match_suggestion` kör samma
   `optimal_build` på raderna mot de valda fienderna (`item-stats` med `enemy_hero_ids`, en fiende per anrop, `stats.lineup_rows`) och
