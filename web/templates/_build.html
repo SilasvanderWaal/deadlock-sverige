@@ -15,7 +15,7 @@
               {{ item_icon(it, 40) }}
               <span class="build-items__name">{{ it.name }}{% if it.new %} <span class="badge" title="Finns inte i det allmänna optimala buildet">Mot laget</span>{% endif %}</span>
               {% if stats and it.winrate is defined %}
-                <span class="build-items__stat" title="Winrate och skillnad mot snittet för items i samma tier">
+                <span class="build-items__stat" title="Winrate och skillnad mot snittet för items i samma tier och fas">
                   {{ "%.0f"|format(100 * it.winrate) }} %
                   <span class="{{ 'up' if it.edge >= 0 else 'down' }}">{{ "%+.1f"|format(100 * it.edge) }}</span>
                 </span>
