@@ -382,28 +382,28 @@ def create_app() -> Flask:
         bracket = request.args.get("rank", "alla")
         if bracket not in stats.RANK_BRACKETS:
             bracket = "alla"
-        result, problem, v, typical, counters = None, None, None, {}, []
+        result, problem, v, typical, counters, missing, answered = None, None, None, {}, [], [], []
         if me:
-            async def work(api):
-                general = stats.cached_item_stats(me, bracket) or await stats.fetch_item_stats(api, me, bracket)
-                matchup = await stats.matchup_item_stats(api, me, bracket) if enemies else None
-                common = await stats.typical_item_stats(api, bracket) if team or enemies else []
-                return general, matchup, common
             try:
-                general, matchup, common = run_api(work)
+                data = run_api(lambda api: stats.match_helper_rows(api, me, enemies, bracket, typical=bool(team or enemies)))
             except Exception:
                 log.exception("Matchhjälpen misslyckades för %s", me)
                 problem = "error"
             else:
-                result = stats.match_suggestion(general, matchup, enemies, catalog)
+                general, matchup, missing = data["general"], data["matchup"], data["missing"]
+                answered = [e for e in enemies if e not in missing]
+                result = stats.match_suggestion(general, matchup, answered, catalog)
                 counters = [{**c, "items": [{**catalog[i["item_id"]], **i} for i in c["items"]]}
-                            for c in stats.counter_items(general, matchup, enemies, catalog)]
-                typical = {h: [{**catalog[t["item_id"]], **t} for t in stats.typical_items(common, h, catalog)]
-                           for h in {*team, *enemies}}
+                            for c in stats.counter_items(general, matchup, answered, catalog)]
+                if data["typical"] is None:
+                    typical = None
+                else:
+                    typical = {h: [{**catalog[t["item_id"]], **t} for t in stats.typical_items(data["typical"], h, catalog)]
+                               for h in {*team, *enemies}}
                 if any(result["build"]["phases"].values()):
                     phases = result["build"]["phases"]
                     label = stats.RANK_BRACKETS[bracket][0]
-                    name = f"{heroes[me]['name']} mot " + ", ".join(heroes[e]["name"] for e in enemies) if result["against"] \
+                    name = f"{heroes[me]['name']} mot " + ", ".join(heroes[e]["name"] for e in answered) if result["against"] \
                         else f"Optimal {heroes[me]['name']}"
                     extra = {s["item_id"]: {**s, "new": s["item_id"] in result["new"]} for p in phases.values() for s in p}
                     v = build_view.view({"hero_id": me, "name": name[:60],
@@ -416,7 +416,7 @@ def create_app() -> Flask:
                                                key=lambda h: h["name"]),
             slugs={h: hero_slug(heroes[h]["name"]) for h in heroes}, me=me, team=team, enemies=enemies,
             bracket=bracket, brackets=stats.RANK_BRACKETS, b=v, result=result, problem=problem, typical=typical,
-            counters=counters,
+            counters=counters, missing=missing, answered=answered,
             team_size=stats.TEAM_SIZE,
         )
 

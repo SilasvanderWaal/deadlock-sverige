@@ -105,16 +105,19 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   blockerat från utvecklingsmiljön 2026-12-13): kör `scripts/probe.py` eller öppna en optimal-sida efter driftsättning.
   `SITE_URL` (valfri) ger länkar i `/builds`.
   **Matchhjälpen** `/matchhjalp?du=&fiende=&lag=&rank=` (allt i länken): `stats.match_suggestion` kör samma
-  `optimal_build` på raderna mot de valda fienderna (`item-stats` med `bucket=enemy_hero`, `stats.lineup_rows`) och
+  `optimal_build` på raderna mot de valda fienderna (`item-stats` med `enemy_hero_ids`, en fiende per anrop, `stats.lineup_rows`) och
   markerar items som inte finns i det allmänna buildet. Lagkamrater ändrar inte förslaget (API:et saknar
   lagkamratsfilter); de och fienderna visas med vad de brukar köpa (`bucket=hero`, `stats.typical_items`). Cachas
-  ett dygn i `analytics_cache`: högst tre anrop per hero och rankspann och dygn, inga för en tom sida.
+  ett dygn i `analytics_cache`: ett anrop per ny kombination av hero, fiende och rankspann, plus det allmänna och det
+  vanliga; inga för en tom sida. `stats.match_helper_rows` (2026-12-26) hämtar allt samtidigt med en gemensam gräns,
+  `HELPER_TIMEOUT` = 20 s, för gunicorn dödar en sidvisning efter 30. Äldre cache används när API:et inte svarar, och
+  en fiende helt utan svar räknas inte med men fäller inte sidan (`missing`, sidan säger vilka).
   **Counters** (`stats.counter_items`, samma rader, inga nya anrop): per fiende de items vars winrate mot heroen
   överstiger itemets egen allmänna winrate mest (itemet jämförs med sig självt, inte med sin tier), med matchupens
   egen förskjutning borträknad (snittet för alla köp mot fienden minus det allmänna; utan den blev svåra matchups tomma,
   provkört live 2026-12-20), krympt mot den förväntade winraten med `OPTIMAL_PRIOR`, lägre popularitetsspärr än buildet (`COUNTER_MIN_SHARE`), minst `COUNTER_MIN_MATCHES`.
   I Discord: `/counters hero fiende [rank]` (`cogs/builds.py`, `stats.counter_rows`), samma beräkning som Matchhjälpen,
-  upp till `COUNTERS_LIMIT` = 5 items, länk till Matchhjälpen med `SITE_URL`. Hämtar **bara den valda fienden**
+  upp till `COUNTERS_LIMIT` = 5 items, länk till Matchhjälpen med `SITE_URL`. Hämtar **bara den valda fienden**, med samma cache som Matchhjälpen
   (`enemy_hero_ids`, cache `matchup:hero:fiende:rankspann`): `bucket=enemy_hero` för alla fiender (~1,7 MB) gav
   upprepade 504 i drift 2026-12-20 och kommandot hängde i fyra minuter. Kommandot försöker två gånger med kort väntan
   och faller sedan tillbaka på äldre cache, hur gammal som helst.

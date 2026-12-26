@@ -1680,9 +1680,10 @@ def test_match_helper_page():
         c.execute("INSERT INTO heroes (hero_id, name) VALUES (2, 'Seven'), (3, 'Mo & Krill')")
     add_items((900, "Kula", 1, "weapon", 500), (901, "Sköld", 1, "vitality", 500), (902, "Glas", 4, "spirit", 6200))
     def item_stats(params):
-        if params.get("bucket") == "enemy_hero":
-            assert params["hero_id"] == 1
-            return [mstat(901, 2, 700, 1000, 100), mstat(900, 2, 400, 1000, 100), mstat(902, 2, 500, 1000, 1500)]
+        assert params.get("bucket") != "enemy_hero", "aldrig alla fiender på en gång: det gav 504"
+        if params.get("enemy_hero_ids"):
+            assert params["hero_id"] == 1 and params["enemy_hero_ids"] == 2
+            return [stat(901, 700, 1000, 100), stat(900, 400, 1000, 100), stat(902, 500, 1000, 1500)]
         if params.get("bucket") == "hero":
             assert "hero_id" not in params
             return [mstat(902, 2, 500, 1000, 1500), mstat(900, 3, 500, 1000, 100)]
@@ -1707,6 +1708,67 @@ def test_match_helper_page():
         assert "Inga fiender valda" in plain and len(calls) == 3 and "<h2>Counters</h2>" not in plain
     finally:
         restore()
+
+
+def test_match_helper_survives_a_busy_api():
+    """En fiende utan svar fäller inte sidan, och bara det som saknas hämtas nästa gång."""
+    setup_site()
+    with db.connect() as c:
+        c.execute("INSERT INTO heroes (hero_id, name) VALUES (2, 'Seven'), (3, 'Mo & Krill')")
+    add_items((900, "Kula", 1, "weapon", 500), (901, "Sköld", 1, "vitality", 500))
+    down = {3, "hero"}   # fiender och buckets som API:et inte svarar om just nu
+    def item_stats(params):
+        if "general" in down or params.get("enemy_hero_ids") in down or params.get("bucket") in down:
+            raise RuntimeError("API:et är upptaget")
+        if params.get("enemy_hero_ids"):
+            return [stat(901, 700, 1000, 100), stat(900, 400, 1000, 100)]
+        if params.get("bucket") == "hero":
+            return [mstat(900, 2, 500, 1000, 100)]
+        return [stat(900, 600, 1000, 100), stat(901, 450, 1000, 120)]
+    client, calls, restore = match_site({deadlock_api.ITEM_STATS_PATH: item_stats})
+    url = "/matchhjalp?du=haze&fiende=seven&fiende=mo-krill"
+    try:
+        html = client.get(url).get_data(as_text=True)
+        assert "Haze mot 1 fiende" in html and "Sköld" in html.split("<h2>Counters</h2>")[1]
+        assert "hann inte svara om Mo &amp; Krill, så den räknas inte med" in html
+        assert "vad heroes brukar köpa. Ladda om" in html and "Fienderna brukar köpa" not in html
+        assert len(calls) == 4
+        only = client.get("/matchhjalp?du=haze&fiende=mo-krill").get_data(as_text=True)
+        assert "Utan siffror mot fienderna" in only and "<h2>Counters</h2>" not in only and "Kopiera build" in only
+        down.clear()
+        before = len(calls)
+        html = client.get(url).get_data(as_text=True)
+        assert "Haze mot 2 fiender" in html and "hann inte svara" not in html and "Fienderna brukar köpa" in html
+        assert len(calls) == before + 2, "bara fienden och det vanliga som saknades"
+        down.update({2, 3, "hero", "general"})
+        with db.connect() as c:   # allt är för gammalt, och API:et svarar inte alls
+            c.execute("UPDATE analytics_cache SET fetched_at = 1")
+            c.execute("UPDATE item_stats_cache SET fetched_at = 1")
+        html = client.get(url).get_data(as_text=True)
+        assert "Haze mot 2 fiender" in html and "Fienderna brukar köpa" in html, "äldre cache är bättre än inget"
+        assert "Deadlock API svarade inte" in client.get("/matchhjalp?du=seven").get_data(as_text=True)
+    finally:
+        restore()
+
+
+def test_match_helper_rows_share_one_deadline():
+    """En fiende som hänger kostar högst tidsgränsen, och det som hann svara finns kvar."""
+    setup_site()
+
+    class Slow(FakeAPI):
+        async def _get(self, path, params=None, attempts=4, max_wait=60):
+            assert (attempts, max_wait) == (2, 5), "snabba försök när någon väntar"
+            if params.get("enemy_hero_ids") in (3, 4):
+                await asyncio.sleep(30)
+            return [stat(900, 600, 1000, 100)]
+    started = time.monotonic()
+    data = asyncio.run(stats.match_helper_rows(Slow(), 1, [2, 3, 4, 2], "alla", typical=False, now=NOW, timeout=0.2))
+    assert time.monotonic() - started < 5
+    assert data["missing"] == [3, 4] and [r["bucket"] for r in data["matchup"]] == [2] and data["typical"] == []
+    # Gamla rader för alla fiender (före 2026-12-26) räknas en gång per fiende, inte en gång per anrop.
+    stats._store_analytics("matchup:1:hög", [mstat(900, 2, 1, 2, 3), mstat(900, 3, 1, 2, 3)], now=NOW)
+    data = asyncio.run(stats.match_helper_rows(Slow(), 1, [2, 3], "hög", typical=False, now=NOW, timeout=0.2))
+    assert len(data["matchup"]) == 2 and data["missing"] == []
 
 
 def test_build_commands():

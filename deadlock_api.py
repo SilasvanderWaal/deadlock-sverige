@@ -567,7 +567,7 @@ class DeadlockAPI:
         gång per fiende. bucket "hero" utan hero_id: en rad per item och köpande hero.
         `enemy_hero_id`: bara matcher där den heron var fiende (`enemy_hero_ids`), raderna får den som bucket, alltså
         samma form som en bucket ur "enemy_hero". Mycket lättare för API:et än alla fiender på en gång: den frågan gav
-        upprepade 504 i drift 2026-12-20. `quick`: för kommandon som någon väntar på, ger upp efter två korta försök.
+        upprepade 504 i drift 2026-12-20, så använd inte den. `quick`: när någon väntar på svaret, ger upp efter två korta försök.
         """
         params = {"hero_id": hero_id} if hero_id else {}
         if bucket:
