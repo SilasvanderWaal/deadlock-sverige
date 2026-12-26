@@ -4,6 +4,11 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
+## 2026-12-26: Matchhjälpen tål ett trött API
+
+- Matchhjälpen på hemsidan frågar nu om en fiende i taget i stället för alla på en gång, precis som `/counters`. Svarar inte Deadlock API om någon av dem får du ett build mot resten, och sidan säger vem som saknas. Förut dog hela sidan, ungefär samtidigt som du.
+- Sidan ger upp efter högst 20 sekunder och tar äldre siffror om de finns. Det du slår upp i Matchhjälpen går sedan direkt i `/counters`, och tvärtom.
+
 ## 2026-12-26: Deadlock Wrapped
 
 - Deadlock Wrapped är här: ditt år i siffror på hemsidan. Timmarna du aldrig får tillbaka, din mest spelade hero, årets nemesis, längsta loss streaken, värsta matchen och en titel du inte bett om. Länken ligger överst på startsidan i december och januari.

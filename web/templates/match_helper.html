@@ -96,19 +96,23 @@
   {% else %}
     <section class="panel helper__result">
       <header class="panel__head">
-        <h2>{{ hero(me).name }}{% if result.against %} mot {{ enemies|length }} {{ "fiende" if enemies|length == 1 else "fiender" }}{% endif %}</h2>
+        <h2>{{ hero(me).name }}{% if result.against %} mot {{ answered|length }} {{ "fiende" if answered|length == 1 else "fiender" }}{% endif %}</h2>
         <p class="muted">
           {% if result.against %}Räknat på matcher där {{ hero(me).name }} mötte någon av dem.
             {% if result.new %}{{ result.new|length }} {{ "item" if result.new|length == 1 else "items" }} skiljer sig från det allmänna buildet.{% else %}Samma items som det allmänna buildet: laget kräver inget särskilt.{% endif %}
+          {% elif enemies and not answered %}Utan siffror mot fienderna får du det allmänna optimala buildet så länge.
           {% elif enemies %}För lite data mot de här fienderna, så det här är det allmänna optimala buildet.
           {% else %}Inga fiender valda, så det här är det allmänna optimala buildet.{% endif %}
         </p>
+        {% if missing %}
+          <p class="muted">Deadlock API hann inte svara om {% for h in missing %}{{ hero(h).name }}{% if not loop.last %}{{ " och " if loop.revindex == 2 else ", " }}{% endif %}{% endfor %}, så {{ "den" if missing|length == 1 else "de" }} räknas inte med. Ladda om sidan om en stund, eller efter nästa death.</p>
+        {% endif %}
       </header>
       {{ build.actions(b) }}
     </section>
     {{ build.phases(b, stats=true) }}
 
-    {% if enemies %}
+    {% if answered %}
       <section class="panel helper__counters">
         <header class="panel__head">
           <h2>Counters</h2>
@@ -137,7 +141,9 @@
       </section>
     {% endif %}
 
-    {% if enemies or team %}
+    {% if typical is none %}
+      <p class="muted">Deadlock API hann inte svara om vad heroes brukar köpa. Ladda om sidan om en stund.</p>
+    {% elif enemies or team %}
       <div class="columns columns--even helper__typical">
         {% if enemies %}
           <section class="panel">

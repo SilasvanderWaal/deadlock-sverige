@@ -211,7 +211,7 @@ CREATE TABLE IF NOT EXISTS item_stats_cache (
     PRIMARY KEY (hero_id, bracket)
 );
 CREATE TABLE IF NOT EXISTS analytics_cache (
-    key        TEXT PRIMARY KEY,     -- matchhjälpen: "matchup:<hero>:<rankspann>" och "typical:<rankspann>"
+    key        TEXT PRIMARY KEY,     -- matchhjälpen: "matchup:<hero>:<fiende>:<rankspann>" och "typical:<rankspann>"
     data       TEXT NOT NULL,        -- JSON: DeadlockAPI.item_stats med bucket
     fetched_at INTEGER NOT NULL
 );

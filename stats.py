@@ -1,4 +1,5 @@
 """Statistiklagret. Både Discord-boten och Flask-hemsidan ska bara prata med den här modulen."""
+import asyncio
 import json
 import logging
 import math
@@ -1982,46 +1983,92 @@ def _store_analytics(key: str, rows: list[dict], now: int | None = None) -> list
     return rows
 
 
-async def matchup_item_stats(api, hero_id: int, bracket: str, now: int | None = None) -> list[dict]:
-    """Itemstatistik för heroen per fiendehero (bucket = fiendens hero_id). Ett anrop per hero och rankspann och dygn."""
-    key = f"matchup:{hero_id}:{bracket}"
-    cached = _cached_analytics(key, now)
+async def _or_stale(work, stale, timeout: float | None = None) -> list[dict]:
+    """Resultatet av `work`, eller `stale()` (äldre cachade rader) om det misslyckas eller tar längre än `timeout`
+    sekunder. Finns inget äldre kastas felet vidare."""
+    try:
+        return await asyncio.wait_for(work, timeout)
+    except Exception as e:
+        rows = stale()
+        if rows is None:
+            raise
+        log.warning("Itemstatistiken kunde inte hämtas (%r), använder äldre cache", e)
+        return rows
+
+
+async def _general_rows(api, hero_id: int, bracket: str, now: int | None = None, timeout: float | None = None) -> list[dict]:
+    """Heroens allmänna itemstatistik när någon väntar: cache, annars ett snabbt anrop, annars äldre cache."""
+    cached = cached_item_stats(hero_id, bracket, now)
     if cached is not None:
         return cached
+    return await _or_stale(fetch_item_stats(api, hero_id, bracket, now, quick=True),
+                           lambda: cached_item_stats(hero_id, bracket, now, max_age=None), timeout)
+
+
+async def _enemy_rows(api, hero_id: int, enemy_id: int, bracket: str, now: int | None = None,
+                      timeout: float | None = None) -> list[dict]:
+    """Heroens itemstatistik mot en enda fiende (bucket = fiendens hero_id), cachad som `matchup:hero:fiende:rankspann`.
+
+    Aldrig alla fiender i ett anrop: det gav upprepade 504 i drift 2026-12-20. Rader som hemsidan hämtade så innan dess
+    (`matchup:hero:rankspann`) används om de finns kvar, men inga nya skrivs.
+    """
+    full_key, key = f"matchup:{hero_id}:{bracket}", f"matchup:{hero_id}:{enemy_id}:{bracket}"
+    for k in (full_key, key):
+        cached = _cached_analytics(k, now)
+        if cached is not None:
+            return cached
     _, low, high = RANK_BRACKETS[bracket]
-    return _store_analytics(key, await api.item_stats(hero_id, low, high, bucket="enemy_hero"), now)
+
+    async def fetch():
+        return _store_analytics(key, await api.item_stats(hero_id, low, high, enemy_hero_id=enemy_id, quick=True), now)
+    return await _or_stale(fetch(), lambda: _cached_analytics(key, now, max_age=None)
+                           or _cached_analytics(full_key, now, max_age=None), timeout)
 
 
 async def counter_rows(api, hero_id: int, enemy_id: int, bracket: str,
                        now: int | None = None) -> tuple[list[dict], list[dict]]:
     """(allmänna rader, rader mot fienden) för /counters, där någon sitter och väntar.
 
-    Mot fienden används i första hand Matchhjälpens färska rader för alla fiender, annars ett eget anrop med bara den
-    fienden (`matchup:hero:fiende:rankspann`), som är mycket lättare för API:et. Båda anropen ger upp snabbt; svarar
-    API:et inte används äldre cachade rader, hur gamla de än är (itemstatistik rör sig långsamt). Finns inget alls
-    kastas felet vidare.
+    Anropen ger upp snabbt; svarar API:et inte används äldre cachade rader, hur gamla de än är (itemstatistik rör sig
+    långsamt). Finns inget alls kastas felet vidare.
     """
-    general = cached_item_stats(hero_id, bracket, now)
-    if general is None:
-        try:
-            general = await fetch_item_stats(api, hero_id, bracket, now, quick=True)
-        except Exception:
-            general = cached_item_stats(hero_id, bracket, now, max_age=None)
-            if general is None:
-                raise
-    full_key, key = f"matchup:{hero_id}:{bracket}", f"matchup:{hero_id}:{enemy_id}:{bracket}"
-    matchup = _cached_analytics(full_key, now)
-    if matchup is None:
-        matchup = _cached_analytics(key, now)
-    if matchup is None:
-        _, low, high = RANK_BRACKETS[bracket]
-        try:
-            matchup = _store_analytics(key, await api.item_stats(hero_id, low, high, enemy_hero_id=enemy_id, quick=True), now)
-        except Exception:
-            matchup = _cached_analytics(key, now, max_age=None) or _cached_analytics(full_key, now, max_age=None)
-            if matchup is None:
-                raise
-    return general, matchup
+    return (await _general_rows(api, hero_id, bracket, now), await _enemy_rows(api, hero_id, enemy_id, bracket, now))
+
+
+HELPER_TIMEOUT = 20   # sekunder för hela sidan: gunicorn dödar en sidvisning efter 30
+
+
+async def match_helper_rows(api, hero_id: int, enemy_ids: list[int], bracket: str, typical: bool = True,
+                            now: int | None = None, timeout: float = HELPER_TIMEOUT) -> dict:
+    """Allt Matchhjälpen behöver, hämtat samtidigt och med en gemensam tidsgräns.
+
+    {general, matchup, missing: [fiender utan svar], typical: rader, eller None om de inte gick att hämta}
+    En fiende som API:et inte svarar om fäller inte sidan, och det som hann hämtas är cachat till nästa försök.
+    Bara heroens allmänna statistik är nödvändig: saknas den (även i äldre cache) kastas felet vidare.
+    """
+    enemies = list(dict.fromkeys(enemy_ids))
+
+    async def common():
+        return await _or_stale(typical_item_stats(api, bracket, now),
+                               lambda: _cached_analytics(f"typical:{bracket}", now, max_age=None), timeout)
+    general, *vs = await asyncio.gather(
+        _general_rows(api, hero_id, bracket, now, timeout),
+        *(_enemy_rows(api, hero_id, e, bracket, now, timeout) for e in enemies),
+        *([common()] if typical else []), return_exceptions=True)
+    if isinstance(general, BaseException):
+        raise general
+    usual = vs.pop() if typical else []
+    matchup, missing = [], []
+    for enemy, rows in zip(enemies, vs):
+        if isinstance(rows, BaseException):
+            log.warning("Inga rader för %s mot %s: %r", hero_id, enemy, rows)
+            missing.append(enemy)
+        else:   # äldre rader för alla fiender innehåller även de andra: ta bara den här, så att inget räknas dubbelt
+            matchup += [r for r in rows if r.get("bucket") == enemy]
+    if isinstance(usual, BaseException):
+        log.warning("Vad heroes brukar köpa kunde inte hämtas: %r", usual)
+        usual = None
+    return {"general": general, "matchup": matchup, "missing": missing, "typical": usual}
 
 
 async def typical_item_stats(api, bracket: str, now: int | None = None) -> list[dict]:
@@ -2031,7 +2078,7 @@ async def typical_item_stats(api, bracket: str, now: int | None = None) -> list[
     if cached is not None:
         return cached
     _, low, high = RANK_BRACKETS[bracket]
-    return _store_analytics(key, await api.item_stats(None, low, high, bucket="hero"), now)
+    return _store_analytics(key, await api.item_stats(None, low, high, bucket="hero", quick=True), now)
 
 
 def lineup_rows(matchup_rows: list[dict], enemy_ids: list[int]) -> list[dict]:
