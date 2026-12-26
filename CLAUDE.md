@@ -138,6 +138,11 @@ docker compose up -d --build               # lokalt: bot + hemsida (127.0.0.1:80
   inga punkter i `CHANGELOG.md`** (ägarens beslut 2026-12-20), varken nya funktioner eller ändringar.
 - `cogs/deep.py`: `/hero` (ur `matches`), `/utmärkelser` (ur tabellen `scoreboard`, som fylls av
   `stats.refresh_scoreboards` i det timvisa jobbet: `len(stats.AWARDS)` × 3 perioder anrop, ~2 MB analytics-kvot styck).
+- **Deadlock Wrapped (2026-12-26):** `wrapped.py` (ingen discord, som `stats.py`) räknar en medlems kalenderår i svensk
+  tid ur `matches`, `match_roster` och `rank_history`, utan API-anrop. `/wrapped/<år>` och `/wrapped/<år>/<konto-id>` på
+  hemsidan läser bara `wrapped.site_*` (offentliga medlemmar), `/wrapped [medlem] [år]` i Discord (`cogs/wrapped.py`) alla.
+  Ett år släpps i december (`latest_year`), tidigare år finns kvar. Startsidan länkar dit i december och januari
+  (`in_season`). Årets titel (`wrapped.title`) är den egenskap som ligger längst över sin gräns.
 - `cogs/help.py`: `/hjälp` och `/help` listar kommandoträdet grupperat per cog. En ny cog behöver en rubrik i
   `help.SECTIONS`, annars hamnar den under "Övrigt".
 - `cogs/live.py`: matchflöde (eget jobb, `MATCH_FEED_MINUTES`, standard 10, bara om `MATCH_CHANNEL_ID` är satt).

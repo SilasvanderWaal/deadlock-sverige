@@ -12,6 +12,7 @@ SECTIONS = (
     ("Deep", "Mer statistik"),
     ("Social", "Lagkamrater, duos och nemesis"),
     ("Reports", "Rapporter och skam"),
+    ("Wrapped", "Deadlock Wrapped"),
     ("Live", "Just nu"),
     ("Economy", "Kronor, bets och utmaningar"),
     ("Fun", "Skuld"),

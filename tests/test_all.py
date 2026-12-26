@@ -1968,9 +1968,104 @@ def test_help_sections_cover_every_cog():
     assert not missing, f"saknar rubrik i help.SECTIONS: {missing}"
 
 
+def local_ts(*args) -> int:
+    import wrapped
+    from datetime import datetime
+    return int(datetime(*args, tzinfo=wrapped.TZ).timestamp())
+
+
+def setup_wrapped():
+    """Alva och Bo offentliga, Cleo privat. Matcher 2025, runt nyår och i januari 2026."""
+    setup_site()
+    with db.connect() as c:
+        c.execute("DELETE FROM matches")
+    add_match(ALVA, 1, won=1, start=local_ts(2024, 12, 31, 23, 59), deaths=40)          # förra året
+    add_match(ALVA, 2, won=1, start=local_ts(2025, 1, 1, 0, 0), kills=20, deaths=1)     # första sekunden, natt
+    add_match(ALVA, 3, won=0, start=local_ts(2025, 3, 1, 20), deaths=9, hero=2)
+    add_match(ALVA, 4, won=0, start=local_ts(2025, 3, 2, 20), deaths=14, kills=1)
+    add_match(ALVA, 5, won=0, start=local_ts(2025, 3, 2, 21), deaths=14, kills=6)
+    add_match(ALVA, 6, won=0, start=local_ts(2025, 3, 3, 21), deaths=30, duration=300)  # avbruten: inte värst
+    add_match(ALVA, 7, won=1, start=local_ts(2026, 1, 1, 0, 0), deaths=50)              # nästa år
+    for mid in (3, 4):
+        add_match(CLEO, mid, won=0, start=local_ts(2025, 3, mid - 2, 20))
+    add_match(BO, 4, won=0, start=local_ts(2025, 3, 2, 20))
+
+
+def test_wrapped_counts_only_the_calendar_year():
+    import wrapped
+    setup_wrapped()
+    r = wrapped.recap(ACC[ALVA], 2025, public_only=False)
+    assert (r["games"], r["wins"], r["night_games"], r["days"]) == (5, 1, 1, 4)
+    assert [m["games"] for m in r["months"]] == [1, 0, 4] + [0] * 9
+    assert r["worst"]["match_id"] == 4 and r["best"]["match_id"] == 2
+    assert r["streaks"]["longest_loss"] == 4
+    assert wrapped.day_span(r["streaks"]["loss_from"], r["streaks"]["loss_to"]) == "1 mars till 3 mars"
+    assert r["busiest"] == {"day": "2 mars", "games": 2} and r["heroes"][0]["hero_id"] == 1
+    assert r["title"]["name"] == "Turisten", "för få matcher för en riktig titel"
+    assert r["partner"]["discord_id"] == CLEO, "i Discord räknas alla"
+    assert wrapped.recap(ACC[ALVA], 2025, public_only=True)["partner"]["discord_id"] == BO, "Cleo är privat"
+    assert wrapped.recap(ACC[BO], 2023, public_only=False) is None
+
+
+def test_wrapped_nemesis_stays_within_the_year():
+    import wrapped
+    setup_wrapped()
+    for mid in (1, 2, 3, 4, 5, 6, 7):
+        add_roster(mid, (X, 1))
+    r = wrapped.recap(ACC[ALVA], 2025, public_only=True)
+    assert (r["nemesis"]["wins"], r["nemesis"]["games"]) == (4, 5)
+    assert (r["rival"]["account_id"], r["rival"]["games"]) == (X, 5)
+
+
+def test_wrapped_release_and_title():
+    import wrapped
+    assert wrapped.latest_year(local_ts(2026, 11, 30, 23, 59)) == 2025
+    assert wrapped.latest_year(local_ts(2026, 12, 1)) == 2026
+    assert wrapped.latest_year(local_ts(2027, 1, 1)) == 2026
+    assert wrapped.in_season(local_ts(2027, 1, 31)) and not wrapped.in_season(local_ts(2027, 2, 1))
+    base = {"games": 100, "wins": 50, "deaths": 500, "night_games": 0, "hero_count": 5, "streaks": {"longest_loss": 3},
+            "heroes": [{"games": 30}]}
+    assert wrapped.title(base)["name"] == "Vanlig dödlig"
+    assert wrapped.title({**base, "night_games": 60})["name"] == "Nattugglan"
+    assert wrapped.title({**base, "night_games": 30, "deaths": 1400})["name"] == "Feedern"
+
+
+def test_wrapped_site_hides_private_members_and_future_years():
+    setup_wrapped()
+    client = site_client()
+    page = client.get(f"/wrapped/2025/{ACC[ALVA]}")
+    html = page.get_data(as_text=True)
+    assert page.status_code == 200 and "Alva Akt" in html and "Bo Byrå" in html and "/match/4" in html
+    assert "Cleo" not in html
+    overview = client.get("/wrapped/2025").get_data(as_text=True)
+    assert "Alva Akt" in overview and "Bo Byrå" in overview and "Cleo" not in overview
+    assert client.get("/wrapped").status_code == 302
+    for path in (f"/wrapped/2025/{ACC[CLEO]}", "/wrapped/2025/999", "/wrapped/2023", "/wrapped/2999",
+                 f"/wrapped/2999/{ACC[ALVA]}", "/wrapped/0", f"/wrapped/99999/{ACC[ALVA]}"):
+        assert client.get(path).status_code == 404, path
+
+
+def test_wrapped_command():
+    from cogs.wrapped import Wrapped
+    setup_wrapped()
+    cog = Wrapped.__new__(Wrapped)
+    cog.bot = MagicMock()
+    cog.bot.api = FakeAPI({deadlock_api.HEROES_PATH: [{"id": 1, "name": "Haze"}]})
+    i = interaction(ALVA)
+    i.user.display_name = "Alva"
+    asyncio.run(Wrapped.show.callback(cog, i, None, 2025))
+    fields = {f.name: f.value for f in i.response.send_message.call_args.kwargs["embed"].fields}
+    assert fields["Längsta loss streak"] == "4 i rad, 1 mars till 3 mars"
+    assert "**Haze**: 4 matcher" in fields["Mest spelade hero"] and "Match 4" in fields["Värsta matchen"]
+    asyncio.run(Wrapped.show.callback(cog, i, None, 2100))
+    assert "släpps i december 2100" in sent_text(i.response.send_message)
+    asyncio.run(Wrapped.show.callback(cog, i, None, 2023))
+    assert "inte en enda match 2023" in sent_text(i.response.send_message)
+
+
 def test_no_discord_in_stats_layer():
     """stats.py och db.py ska kunna importeras av Flask-hemsidan utan discord."""
-    for name in ("stats.py", "db.py"):
+    for name in ("stats.py", "db.py", "wrapped.py"):
         source = (ROOT / name).read_text()
         assert "import discord" not in source and "from discord" not in source, name
 
