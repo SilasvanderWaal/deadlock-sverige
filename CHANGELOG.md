@@ -4,6 +4,10 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
+## 2026-12-26: Optimala builds med lite mindre självbedrägeri
+
+- Optimala builds jämför nu items med andra items i samma tier som köps ungefär lika sent. Förut såg billiga items som köps efter 25 minuter ut som mirakelkurer, men det enda de bevisade var att matchen inte redan var förlorad. Bullet Lifesteal på Infernus gick till exempel från +3,2 till +1,5.
+
 ## 2026-12-20: /counters, nu utan kafferast
 
 - `/counters` kunde stå och tänka i fyra minuter när Deadlock API var segt och sedan ge upp ändå. Nu frågar boten bara om fienden du valt, vilket är mycket lättare, och ger upp efter några sekunder. Har den räknat på samma matchup förut får du de siffrorna i stället för ett felmeddelande.
