@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import db  # noqa: E402
 import stats  # noqa: E402
+import wrapped  # noqa: E402
 from deadlock_api import MATCH_MODE_NAMES, DeadlockAPI, rank_image_url  # noqa: E402
 from web import build_view, match_view  # noqa: E402
 
@@ -173,8 +174,9 @@ def create_app() -> Flask:
         if period not in PERIODS:
             period = DEFAULT_PERIOD
         members = [rates(m) for m in stats.site_members(stats.since_ts(period))]
+        years = wrapped.site_years() if wrapped.in_season() else []
         return render_template(
-            "index.html", members=members, toplists=toplists(members), period=period, periods=PERIODS,
+            "index.html", wrapped_year=years[0] if years else None, members=members, toplists=toplists(members), period=period, periods=PERIODS,
             totals={k: sum(m[k] for m in members) for k in ("games", "wins", "kills", "deaths")},
         )
 
@@ -230,7 +232,35 @@ def create_app() -> Flask:
         public = set(stats.public_member_names())
         m["nemesis"] = stats.nemeses(public, account_id=account_id, limit=5)
         m["hero_nemesis"] = stats.hero_nemeses(public, account_id=account_id, limit=5)
-        return render_template("member.html", m=m)
+        years = wrapped.site_years()
+        show = bool(years) and wrapped.played(account_id, years[0])
+        return render_template("member.html", m=m, wrapped_year=years[0] if show else None)
+
+    # --- Deadlock Wrapped -----------------------------------------------------------
+
+    @app.get("/wrapped")
+    def wrapped_latest():
+        years = wrapped.site_years()
+        if not years:
+            abort(404)
+        return redirect(url_for("wrapped_year", year=years[0]))
+
+    @app.get("/wrapped/<int:year>")
+    def wrapped_year(year: int):
+        years = wrapped.site_years()
+        if year not in years:
+            abort(404)
+        people = wrapped.site_year(year)
+        return render_template("wrapped_year.html", year=year, years=years, people=people,
+                               records=wrapped.records(people), ongoing=wrapped.is_ongoing(year))
+
+    @app.get("/wrapped/<int:year>/<int:account_id>")
+    def wrapped_member(year: int, account_id: int):
+        r = wrapped.site_recap(account_id, year)
+        if r is None:
+            abort(404)  # privat, okänd eller ingen match det året: samma svar
+        return render_template("wrapped.html", r=r, year=year, ongoing=wrapped.is_ongoing(year), day=wrapped.day,
+                               day_span=wrapped.day_span, peak=max(m["games"] for m in r["months"]))
 
     @app.get("/match/<int:match_id>")
     def match(match_id: int):

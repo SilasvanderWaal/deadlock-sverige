@@ -9,6 +9,12 @@ en ändrad rubrik räknas som ny och postas igen.
 - Matchhjälpen på hemsidan frågar nu om en fiende i taget i stället för alla på en gång, precis som `/counters`. Svarar inte Deadlock API om någon av dem får du ett build mot resten, och sidan säger vem som saknas. Förut dog hela sidan, ungefär samtidigt som du.
 - Sidan ger upp efter högst 20 sekunder och tar äldre siffror om de finns. Det du slår upp i Matchhjälpen går sedan direkt i `/counters`, och tvärtom.
 
+## 2026-12-26: Deadlock Wrapped
+
+- Deadlock Wrapped är här: ditt år i siffror på hemsidan. Timmarna du aldrig får tillbaka, din mest spelade hero, årets nemesis, längsta loss streaken, värsta matchen och en titel du inte bett om. Länken ligger överst på startsidan i december och januari.
+- **/wrapped** visar samma sak i Discord. Välj en medlem för att se någon annans elände, eller ett tidigare år om du tror att det var bättre förr.
+- 2026 räknas om efter varje match fram till nyår. Det finns alltså fortfarande tid att göra det värre.
+
 ## 2026-12-26: Optimala builds med lite mindre självbedrägeri
 
 - Optimala builds jämför nu items med andra items i samma tier som köps ungefär lika sent. Förut såg billiga items som köps efter 25 minuter ut som mirakelkurer, men det enda de bevisade var att matchen inte redan var förlorad. Bullet Lifesteal på Infernus gick till exempel från +3,2 till +1,5.

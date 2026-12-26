@@ -1551,11 +1551,12 @@ async def refresh_rosters(api, limit: int = ROSTERS_PER_RUN, now: int | None = N
     return saved
 
 
-def _opponents(us: set[int], since: int = 0, account_id: int | None = None, our_hero: int | None = None):
+def _opponents(us: set[int], since: int = 0, account_id: int | None = None, our_hero: int | None = None,
+               until: int | None = None):
     """Varje (motståndare, match) i våra matcher: [(account_id, hero_id, motståndaren vann, starttid)].
 
     `us` = medlemmarna som räknas (hemsidan: bara offentliga). `account_id` = bara den medlemmens matcher.
-    `our_hero` = bara matcher där en av oss spelade den heroen (matchups).
+    `our_hero` = bara matcher där en av oss spelade den heroen (matchups). `until` = bara matcher före den tiden.
     Ett möte räknas en gång per match även om flera av oss spelade. Matcher där medlemmar spelade mot varandra
     hoppas över, och medlemmar räknas aldrig som motståndare.
     """
@@ -1567,8 +1568,8 @@ def _opponents(us: set[int], since: int = 0, account_id: int | None = None, our_
     with db.connect() as c:
         ours = c.execute(
             "SELECT match_id, account_id, team, won, start_time, hero_id FROM matches "
-            "WHERE start_time >= ? AND team IS NOT NULL",
-            (since,),
+            "WHERE start_time >= ? AND start_time < ? AND team IS NOT NULL",
+            (since, until if until is not None else 2**62),
         ).fetchall()
         match_ids = {r["match_id"] for r in ours if mine(r)}
         roster = c.execute(
@@ -1604,14 +1605,14 @@ def _split(rows: list[dict], limit: int) -> tuple[list[dict], list[dict]]:
 
 
 def nemeses(us: set[int], since: int = 0, account_id: int | None = None,
-            min_games: int = NEMESIS_MIN_GAMES, limit: int = 5) -> dict:
+            min_games: int = NEMESIS_MIN_GAMES, limit: int = 5, until: int | None = None) -> dict:
     """Motståndare (spelare) som slagit oss oftast och som vi slagit oftast. Se _opponents för regler.
 
     {nemesis: [...], victims: [...], met: antal olika motståndare}, rader {account_id, name, games, wins, losses,
     last_met, heroes: [hero_id ...]}: wins/losses från motståndarens håll. Sorterat på andel, sedan antal.
     """
     by: dict[int, dict] = {}
-    for acc, hero_id, won, start in _opponents(us, since, account_id):
+    for acc, hero_id, won, start in _opponents(us, since, account_id, until=until):
         s = by.setdefault(acc, {"account_id": acc, "games": 0, "wins": 0, "last_met": 0, "hero_counts": {}})
         s["games"] += 1
         s["wins"] += won
@@ -1627,14 +1628,15 @@ def nemeses(us: set[int], since: int = 0, account_id: int | None = None,
 
 
 def hero_nemeses(us: set[int], since: int = 0, account_id: int | None = None,
-                 min_games: int = HERO_NEMESIS_MIN_GAMES, limit: int = 5, our_hero: int | None = None) -> dict:
+                 min_games: int = HERO_NEMESIS_MIN_GAMES, limit: int = 5, our_hero: int | None = None,
+                 until: int | None = None) -> dict:
     """Motståndarnas heroes: vilka slår oss oftast och vilka vi slår. Spelare möts sällan, heroes hela tiden.
 
     {nemesis, victims, all: {hero_id: rad}, met}, rader {hero_id, games, wins, losses} från motståndarens håll.
     `our_hero` = bara matcher där vi spelade den heroen (se hero_matchups).
     """
     by: dict[int, dict] = {}
-    for _, hero_id, won, _ in _opponents(us, since, account_id, our_hero):
+    for _, hero_id, won, _ in _opponents(us, since, account_id, our_hero, until):
         s = by.setdefault(hero_id, {"hero_id": hero_id, "games": 0, "wins": 0})
         s["games"] += 1
         s["wins"] += won

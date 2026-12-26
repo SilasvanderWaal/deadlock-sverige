@@ -7,6 +7,13 @@
   <p class="lede">Alla matcher, alla deaths, allt ni helst hade glömt. Siffrorna ljuger inte, tyvärr.</p>
 </section>
 
+{% if wrapped_year %}
+  <a class="wrapped-banner" href="{{ url_for('wrapped_year', year=wrapped_year) }}">
+    <span class="wrapped-banner__title">Deadlock Wrapped {{ wrapped_year }}</span>
+    <span class="wrapped-banner__text">Året i siffror, per person. Ta fram något starkt först.</span>
+  </a>
+{% endif %}
+
 <nav class="tabs" aria-label="Period">
   {% for key, label in periods.items() %}
     <a href="{{ url_for('index', period=key) }}" {% if key == period %}aria-current="page"{% endif %}>{{ tab_label(key, label) }}</a>
