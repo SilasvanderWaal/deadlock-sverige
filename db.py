@@ -294,6 +294,11 @@ def init() -> None:
         if not conn.execute("SELECT 1 FROM meta WHERE key = 'visibility_default_public'").fetchone():
             conn.execute("UPDATE members SET public_stats = 1 WHERE visibility_set_at IS NULL")
             conn.execute("INSERT INTO meta (key, value) VALUES ('visibility_default_public', '1')")
+        # Engångsrensning 2026-12-26: matchsidan tog final_stats när en spelare hade 0 kills, deaths eller assists,
+        # så cachade matcher kan visa 16/1/22 i stället för 16/0/22. Matcherna hämtas om vid nästa besök.
+        if not conn.execute("SELECT 1 FROM meta WHERE key = 'match_cache_zero_stats'").fetchone():
+            conn.execute("DELETE FROM match_cache")
+            conn.execute("INSERT INTO meta (key, value) VALUES ('match_cache_zero_stats', '1')")
         # Rankhistorikens baslinje: ranker som fanns innan historiken infördes.
         conn.execute(
             "INSERT OR IGNORE INTO rank_history (account_id, badge, changed_at) "

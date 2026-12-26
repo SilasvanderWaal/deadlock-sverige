@@ -1266,6 +1266,17 @@ def raw_match(match_id=600):
     }
 
 
+def test_inspect_zero_is_not_final_stats():
+    # Match 144606392: 0 deaths överallt utom i final_stats, som sa 1. En nolla ska stå kvar.
+    raw = raw_match()
+    raw["players"][5]["final_stats"].update(kills=1, deaths=6, assists=4)
+    del raw["players"][4]["deaths"]                       # saknas fältet helt tas final_stats
+    raw["players"][4]["final_stats"]["deaths"] = 9
+    players = deadlock_api._inspect_match(raw)["players"]
+    assert (players[5]["kills"], players[5]["deaths"], players[5]["assists"]) == (0, 5, 3)
+    assert players[4]["deaths"] == 9
+
+
 def test_inspect_parsing_and_view():
     from web import match_view
     data = deadlock_api._inspect_match(raw_match())

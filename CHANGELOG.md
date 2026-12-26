@@ -4,6 +4,10 @@ Boten postar varje ny rubrik nedan i `CHANGELOG_CHANNEL_ID` när den startar. Ny
 `## ÅÅÅÅ-MM-DD: Titel`, och punkterna under den blir inlägget. Ändra inte en rubrik som redan är postad:
 en ändrad rubrik räknas som ny och postas igen.
 
+## 2026-12-26: Noll deaths betyder noll deaths
+
+- Matchsidan på hemsidan kunde lägga till en death eller kill som aldrig hände när någon hade noll av något. 16/0/22 blev 16/1/22, och det enda felfria matchen du spelat i år såg ut som vilken match som helst. Nu står samma siffror på matchsidan som i hero-listan och i Wrapped.
+
 ## 2026-12-26: Matchhjälpen tål ett trött API
 
 - Matchhjälpen på hemsidan frågar nu om en fiende i taget i stället för alla på en gång, precis som `/counters`. Svarar inte Deadlock API om någon av dem får du ett build mot resten, och sidan säger vem som saknas. Förut dog hela sidan, ungefär samtidigt som du.
