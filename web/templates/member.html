@@ -8,6 +8,7 @@
     <p class="eyebrow">Konto {{ m.account_id }} · länkat {{ m.linked_at|rel_time }}</p>
     <h1>{{ member_name(m) }}</h1>
     <p class="lede">{{ rank(m.badge, 36) }}</p>
+    {% if wrapped_year %}<p class="lede"><a href="{{ url_for('wrapped_member', year=wrapped_year, account_id=m.account_id) }}">Deadlock Wrapped {{ wrapped_year }}</a></p>{% endif %}
   </div>
   <a class="back" href="{{ url_for('index') }}">Alla spelare</a>
 </section>

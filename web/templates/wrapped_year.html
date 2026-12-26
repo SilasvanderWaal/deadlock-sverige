@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_macros.html" import hero_chip with context %}
+{% block title %}Deadlock Wrapped {{ year }}{% endblock %}
+{% block content %}
+<section class="wrapped-head">
+  <p class="eyebrow">{{ "Året hittills" if ongoing else "Året i siffror" }}</p>
+  <h1>Deadlock Wrapped {{ year }}</h1>
+  <p class="lede">Ett helt år av souls, deaths och dåliga beslut. Välj någon och titta, det är för sent att ändra något nu.</p>
+</section>
+
+{% if years|length > 1 %}
+<nav class="tabs" aria-label="År">
+  {% for y in years %}<a href="{{ url_for('wrapped_year', year=y) }}" {% if y == year %}aria-current="page"{% endif %}>{{ y }}</a>{% endfor %}
+</nav>
+{% endif %}
+
+<section class="tiles" aria-label="Årets rekord">
+  {% for rec in records %}
+    <div class="tile">
+      <span class="tile__label">{{ rec.title }}</span>
+      <span class="tile__value">{{ rec.value }}</span>
+      <span class="tile__note">{{ rec.person.name }}</span>
+    </div>
+  {% endfor %}
+</section>
+
+<ul class="wrapped-people">
+  {% for r in people %}
+    <li class="wrapped-person">
+      {{ hero_chip(r.heroes[0].hero_id, show_name=false, link=false, size=56) }}
+      <div class="wrapped-person__text">
+        <a class="wrapped-person__name" href="{{ url_for('wrapped_member', year=year, account_id=r.account_id) }}">{{ r.name }}</a>
+        <span class="wrapped-person__title">{{ r.title.name }}</span>
+        <span class="muted">{{ r.games }} {{ "match" if r.games == 1 else "matcher" }} · {{ r.seconds // 3600 }} h</span>
+      </div>
+    </li>
+  {% endfor %}
+</ul>
+{% endblock %}

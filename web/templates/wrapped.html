@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% from "_macros.html" import rank, hero_chip, souls with context %}
+{% block title %}{{ r.name }}, Deadlock Wrapped {{ year }}{% endblock %}
+{% macro games(n) %}{{ n }} {{ "match" if n == 1 else "matcher" }}{% endmacro %}
+{% macro pct(row) %}{{ (100 * row.wins / row.games)|round|int }} %{% endmacro %}
+{% macro match_card(g, heading, text, kind) %}
+  <article class="wcard wcard--half wcard--{{ kind }} wcard--link">
+    <h2>{{ heading }}</h2>
+    <p class="wcard__big">{{ g.kills }}/{{ g.deaths }}/{{ g.assists }}</p>
+    <p>{{ hero_chip(g.hero_id) }}</p>
+    <p class="muted">{{ text }}</p>
+    <a class="wcard__link" href="{{ url_for('match', match_id=g.match_id) }}">Se matchen, {{ day(g.start_time) }}</a>
+  </article>
+{% endmacro %}
+{% block content %}
+{% set top = r.heroes[0] %}{% set h = hero(top.hero_id) %}{% set hours = r.seconds // 3600 %}
+<section class="wrapped-head">
+  <p class="eyebrow">Deadlock Wrapped {{ year }}{{ " · hittills" if ongoing }}</p>
+  <h1>{{ r.name }}</h1>
+  <p class="wrapped-head__title">{{ r.title.name }}</p>
+  <p class="lede">{{ r.title.reason }}</p>
+  {% if r.badge %}<p class="lede">{{ rank(r.badge, 36) }}</p>{% endif %}
+</section>
+
+<div class="wgrid">
+  <article class="wcard wcard--wide">
+    <h2>Tid i matcher</h2>
+    <p class="wcard__big wcard__big--xl">{{ hours }} <small>{{ "timme" if hours == 1 else "timmar" }}</small></p>
+    <p>{% if hours >= 16 %}Det är {{ hours // 8 }} arbetsdagar, fast utan lön.{% else %}Kortare än en helg. Än finns det hopp.{% endif %}</p>
+    <p class="muted">{{ games(r.games) }} på {{ r.days }} {{ "dag" if r.days == 1 else "dagar" }}.{% if r.busiest.games > 1 %} Värst var {{ r.busiest.day }} med {{ games(r.busiest.games) }}.{% endif %}</p>
+  </article>
+
+  <article class="wcard wcard--side">
+    <h2>Resultat</h2>
+    <p class="wcard__big">{{ pct(r) }}</p>
+    <p>{{ r.wins }} vinster och {{ r.games - r.wins }} förluster.</p>
+    <p class="muted">{{ r.kills }} kills, {{ r.deaths }} deaths, {{ r.assists }} assists och {{ souls(r.souls) }} souls.</p>
+  </article>
+
+  <article class="wcard wcard--hero"{% if h.color %} style="--hero: {{ h.color }}"{% endif %}>
+    <h2>Mest spelade hero</h2>
+    <div class="wcard__hero">
+      {{ hero_chip(top.hero_id, show_name=false, size=112) }}
+      <div>
+        <p class="wcard__big">{{ h.name }}</p>
+        <p>{{ games(top.games) }}, {{ pct(top) }} winrate, K/D {{ "%.2f"|format(top.kills / (top.deaths or 1)) }}</p>
+      </div>
+    </div>
+    {% if r.heroes|length > 1 %}
+      <ol class="wrunners" start="2">
+        {% for x in r.heroes[1:5] %}<li>{{ hero_chip(x.hero_id) }} <span class="muted">{{ games(x.games) }}, {{ pct(x) }}</span></li>{% endfor %}
+      </ol>
+    {% endif %}
+    <p class="muted">{{ r.hero_count }} {{ "hero" if r.hero_count == 1 else "olika heroes" }} totalt.</p>
+  </article>
+
+  <article class="wcard wcard--full">
+    <header class="panel__head">
+      <h2>Månad för månad</h2>
+      <p class="wlegend"><span class="wlegend__win">Vinster</span><span class="wlegend__loss">Förluster</span></p>
+    </header>
+    <ol class="wmonths">
+      {% for m in r.months %}
+        {% set lost = m.games - m.wins %}
+        <li tabindex="0" aria-label="{{ m.name }}: {{ m.wins }} vinster, {{ lost }} förluster">
+          <span class="wmonths__tip" aria-hidden="true">{{ m.wins }} V · {{ lost }} F</span>
+          <span class="wmonths__plot" aria-hidden="true">
+            {% if m.games %}<span class="wmonths__count">{{ m.games }}</span>{% endif %}
+            {% if lost %}<span class="wmonths__loss" style="height: {{ (82 * lost / peak)|round(2) }}%"></span>{% endif %}
+            {% if m.wins %}<span class="wmonths__win" style="height: {{ (82 * m.wins / peak)|round(2) }}%"></span>{% endif %}
+          </span>
+          <span class="wmonths__name" aria-hidden="true">{{ m.name[:3] }}</span>
+        </li>
+      {% endfor %}
+    </ol>
+  </article>
+
+  {% if r.nemesis %}
+    <article class="wcard wcard--half wcard--bad">
+      <h2>Årets nemesis</h2>
+      <p class="wcard__big">{{ hero(r.nemesis.hero_id).name }}</p>
+      <p>{{ hero_chip(r.nemesis.hero_id, show_name=false, size=48) }}</p>
+      <p>Vann {{ r.nemesis.wins }} av {{ r.nemesis.games }} möten. Förslag till nästa år: banna.</p>
+      {% if r.rival %}<p class="muted">Och personligen: <a href="{{ url_for('player', account_id=r.rival.account_id) }}">{{ r.rival.name or "Okänd spelare" }}</a>, som vann {{ r.rival.wins }} av {{ r.rival.games }}.</p>{% endif %}
+    </article>
+  {% endif %}
+  {% if r.victim %}
+    <article class="wcard wcard--half wcard--good">
+      <h2>Årets favoritoffer</h2>
+      <p class="wcard__big">{{ hero(r.victim.hero_id).name }}</p>
+      <p>{{ hero_chip(r.victim.hero_id, show_name=false, size=48) }}</p>
+      <p>Förlorade {{ r.victim.losses }} av {{ r.victim.games }} möten. Skicka blommor.</p>
+    </article>
+  {% endif %}
+
+  {% set s = r.streaks %}
+  {% if s.longest_loss >= 2 %}
+    <article class="wcard wcard--half wcard--bad">
+      <h2>Längsta loss streak</h2>
+      <p class="wcard__big">{{ s.longest_loss }} <small>i rad</small></p>
+      <p class="muted">{{ day_span(s.loss_from, s.loss_to) }}. {{ "Ingen sa stopp." if s.longest_loss >= 5 else "Det kunde ha varit värre, och nästa år blir det kanske det." }}</p>
+    </article>
+  {% endif %}
+  {% if s.longest_win >= 2 %}
+    <article class="wcard wcard--half wcard--good">
+      <h2>Längsta win streak</h2>
+      <p class="wcard__big">{{ s.longest_win }} <small>i rad</small></p>
+      <p class="muted">{{ "Den pågår fortfarande. Säg inget högt." if ongoing and s.current == s.longest_win else "Sedan tog den slut, som allt annat." }}</p>
+    </article>
+  {% endif %}
+
+  {% if r.worst %}{{ match_card(r.worst, "Värsta matchen", "Årets flesta deaths i en förlust. Vila i frid.", "bad") }}{% endif %}
+  {% if r.best %}{{ match_card(r.best, "Bästa matchen", "Årets högsta KDA i en vinst. Det finns alltså bevis.", "good") }}{% endif %}
+
+  {% if r.partner %}
+    <article class="wcard wcard--half">
+      <h2>Årets duo</h2>
+      <p class="wcard__big wcard__big--name"><a href="{{ url_for('member', account_id=r.partner.account_id) }}">{{ member_name(r.partner) }}</a></p>
+      <p>{{ games(r.partner.games) }} i samma lag, {{ pct(r.partner) }} winrate.</p>
+    </article>
+  {% endif %}
+  <article class="wcard wcard--half">
+    <h2>Efter midnatt</h2>
+    <p class="wcard__big">{{ r.night_games }} <small>{{ "match" if r.night_games == 1 else "matcher" }}</small></p>
+    <p class="muted">{% if r.night_games %}Startade mellan 00 och 05. "Bara en till."{% else %}Inte en enda mellan 00 och 05. Misstänkt sunt.{% endif %}</p>
+  </article>
+</div>
+
+<nav class="wrapped-foot" aria-label="Vidare">
+  <a class="back" href="{{ url_for('wrapped_year', year=year) }}">Alla i Wrapped {{ year }}</a>
+  <a href="{{ url_for('member', account_id=r.account_id) }}">All statistik för {{ r.name }}</a>
+  <span class="muted">Dela i Discord med <code>/wrapped</code></span>
+</nav>
+{% endblock %}

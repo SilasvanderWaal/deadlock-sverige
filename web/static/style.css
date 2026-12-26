@@ -758,3 +758,97 @@ span.team-a, span.team-b, dd.team-a, dd.team-b { color: var(--team); }
 .counter__name { font-size: 0.9rem; }
 .counter__meta { font-size: 0.78rem; color: var(--muted); }
 .counter__lift { color: var(--win); font-weight: 600; }
+
+/* --- Deadlock Wrapped (/wrapped) ----------------------------------------- */
+
+.wrapped-banner {
+  display: flex; align-items: baseline; gap: 0.25rem 1.25rem; flex-wrap: wrap; margin-bottom: 1.5rem; padding: 0.9rem 1.2rem;
+  border: 1px solid var(--gold); border-radius: var(--radius); background: var(--gold-soft); text-decoration: none;
+}
+.wrapped-banner:hover { box-shadow: 0 0 0 4px var(--gold-soft); }
+.wrapped-banner__title { font-family: var(--display); font-size: 1.25rem; letter-spacing: 0.06em; color: var(--gold); }
+.wrapped-banner__text { color: var(--text); font-size: 0.92rem; }
+
+/* Solstrålar, art déco: strålarna utgår från rubrikens nederkant och tonar ut */
+.wrapped-head {
+  position: relative; isolation: isolate; overflow: hidden; text-align: center; margin-bottom: 1.5rem;
+  padding: 3.5rem 1.25rem 3rem; border-block: 1px solid var(--line-strong);
+}
+.wrapped-head::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: repeating-conic-gradient(from -90deg at 50% 100%, var(--gold-soft) 0deg 5deg, transparent 5deg 10deg);
+  -webkit-mask-image: radial-gradient(ellipse 75% 100% at 50% 100%, #000, transparent);
+  mask-image: radial-gradient(ellipse 75% 100% at 50% 100%, #000, transparent);
+}
+.wrapped-head .eyebrow { justify-content: center; }
+.wrapped-head h1 { font-size: clamp(2.4rem, 8vw, 4.5rem); overflow-wrap: anywhere; }
+.wrapped-head .lede { margin-inline: auto; }
+.wrapped-head__title { font-family: var(--display); font-size: clamp(1.4rem, 4vw, 2rem); color: var(--gold); margin: 0.5rem 0 0; }
+
+.wgrid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1rem; }
+.wcard {
+  grid-column: span 3; min-width: 0; padding: 1.4rem 1.5rem; border: 1px solid var(--line); border-radius: var(--radius);
+  background: linear-gradient(to bottom, var(--surface-2), var(--surface));
+}
+.wcard--wide { grid-column: span 4; }
+.wcard--side { grid-column: span 2; }
+.wcard--full, .wcard--hero { grid-column: 1 / -1; }
+.wcard--good { border-top: 2px solid var(--gold); }
+.wcard--bad { border-top: 2px solid var(--loss); }
+.wcard h2 { font-size: 0.95rem; color: var(--muted); }
+.wcard p { margin: 0.5rem 0 0; }
+.wcard .wcard__big { font-family: var(--display); font-size: clamp(2rem, 5vw, 2.9rem); line-height: 1.1; overflow-wrap: anywhere; }
+.wcard .wcard__big--xl { font-size: clamp(3.2rem, 10vw, 5.5rem); color: var(--gold); }
+.wcard__big small { font-size: 0.45em; }
+.wcard__big a { text-decoration: none; }
+.wcard__link { display: inline-block; margin-top: 0.6rem; font-size: 0.9rem; }
+.wcard--hero { background: linear-gradient(105deg, color-mix(in srgb, var(--hero, var(--blue)) 28%, var(--surface)), var(--surface) 65%); }
+.wcard__hero { display: flex; align-items: center; gap: 1.5rem; margin-top: 0.9rem; }
+.wcard__hero .hero__img { width: 112px; height: 112px; }
+.wcard__hero p { margin-top: 0.25rem; }
+.wrunners { margin: 1.25rem 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.75rem 1.5rem; font-size: 0.92rem; }
+.wrunners li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+
+.wlegend { display: flex; gap: 1rem; color: var(--muted); }
+.wlegend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 0.4rem; background: var(--gold); }
+.wlegend .wlegend__loss::before { background: var(--blue); }
+.wmonths { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.wmonths li { position: relative; text-align: center; }
+.wmonths__plot { height: 180px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; border-bottom: 1px solid var(--line-strong); }
+.wmonths__loss, .wmonths__win { width: min(24px, 70%); flex: none; min-height: 2px; background: var(--gold); }
+.wmonths__loss { background: var(--blue); }
+.wmonths__count + span { border-radius: 4px 4px 0 0; }
+.wmonths__count { font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+.wmonths__name { display: block; margin-top: 0.35rem; font-size: 0.78rem; color: var(--muted); }
+.wmonths__tip {
+  position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); z-index: 3; padding: 0.25rem 0.6rem; font-size: 0.8rem;
+  white-space: nowrap; background: var(--bg); border: 1px solid var(--line-strong); border-radius: var(--radius); visibility: hidden; pointer-events: none;
+}
+.wmonths li:hover .wmonths__tip, .wmonths li:focus-visible .wmonths__tip { visibility: visible; }
+.wmonths li:hover .wmonths__plot { background: var(--gold-soft); }
+.wmonths li:first-child .wmonths__tip { left: 0; transform: none; }
+.wmonths li:last-child .wmonths__tip { left: auto; right: 0; transform: none; }
+
+.wrapped-foot { display: flex; align-items: center; gap: 0.75rem 1.5rem; flex-wrap: wrap; margin-top: 1.75rem; }
+
+.wrapped-people { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 1rem; }
+.wrapped-person {
+  position: relative; display: flex; align-items: center; gap: 1.1rem; padding: 1.1rem 1.25rem; border: 1px solid var(--line);
+  border-radius: var(--radius); background: linear-gradient(to bottom, var(--surface-2), var(--surface));
+}
+.wrapped-person:hover { border-color: var(--gold); }
+.wrapped-person .hero__img { width: 56px; height: 56px; }
+.wrapped-person__text { display: flex; flex-direction: column; min-width: 0; font-size: 0.88rem; }
+.wrapped-person__name { font-family: var(--display); font-size: 1.25rem; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.wrapped-person__name::after { content: ""; position: absolute; inset: 0; }  /* hela kortet är klickbart */
+.wrapped-person__title { color: var(--gold); }
+
+@media (max-width: 700px) {
+  .wcard, .wcard--wide, .wcard--side { grid-column: 1 / -1; }
+  .wcard { padding: 1.1rem 1.15rem; }
+  .wcard__hero { gap: 1rem; }
+  .wcard__hero .hero__img { width: 76px; height: 76px; }
+  .wmonths__plot { height: 140px; }
+  .wrapped-head { padding-block: 2.5rem 2rem; }
+  .wrapped-head .eyebrow { letter-spacing: 0.1em; }
+}

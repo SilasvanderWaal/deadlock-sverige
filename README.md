@@ -20,6 +20,7 @@
 | `/nemesis [medlem] [period]` | Heroes och spelare som äger oss, och våra favoritoffer |
 | `/match [match_id] [medlem]` | En hel match med alla tolv spelare och våra builds (standard: senaste matchen) |
 | `/veckorapport` | Senaste 7 dagarna: MVP, flest matcher, feeder, rankändringar, loss streak, tragiskaste match, bästa duo |
+| `/wrapped [medlem] [år]` | Deadlock Wrapped: någons år i siffror (årets resumé släpps i december), med länk till hemsidan |
 | `/skam [period]` | Skamväggen: längsta loss streaks, pågående streaks, och motvilligt den längsta win streaken |
 | `/patchpåverkan [patch]` | Winrate 14 dagar före och efter en patch, per person och per hero |
 | `/satsa medlem utfall belopp` | Betta kronor på någons nästa match: vinst, förlust eller över/under på deaths, kills och matchlängd |
